@@ -106,6 +106,14 @@ describe('PersonalThreadRedirect', () => {
     expect(screen.getByText('thread view')).toBeTruthy()
   })
 
+  // Past conversations open their threads by route; only the current main
+  // thread belongs to the Alma screen, even if this phone cached the old one.
+  it('opens a former main thread normally', () => {
+    localStorage.setItem(personalThreadKey('d1'), 'old')
+    open('/d/d1/threads/old', presence(ready('new')))
+    expect(screen.getByText('thread view')).toBeTruthy()
+  })
+
   it('opens the thread on a desktop without a personal agent', () => {
     localStorage.setItem(personalThreadKey('d1'), 'alma')
     open('/d/d1/threads/alma', presence({ status: 'unsupported' }))
