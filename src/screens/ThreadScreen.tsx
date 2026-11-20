@@ -112,6 +112,8 @@ import {
   type Range,
 } from '@tanstack/react-virtual'
 import { MarkdownContent } from './MarkdownContent'
+import { hasSkillTagCandidate } from './skillTags'
+import { useSkillNames } from './skillNamesCache'
 import { initialThreadOverscan, THREAD_OVERSCAN } from './threadVirtualizer'
 import {
   MessageView,
@@ -315,18 +317,23 @@ function MessageMarkdownContent({
   text,
   linkUserFilePaths = false,
   math = true,
+  skillTags = false,
 }: {
   text: string
   linkUserFilePaths?: boolean
   math?: boolean
+  skillTags?: boolean
 }) {
   const { api } = useConnection()
   const getSiteIcon = useCallback((url: string) => api.getSiteIcon(url), [api])
+  // Only asks the desktop for its skills once a user message has a tag.
+  const skillNames = useSkillNames(api, skillTags && hasSkillTagCandidate(text))
   return (
     <MarkdownContent
       text={text}
       linkUserFilePaths={linkUserFilePaths}
       math={math}
+      skillNames={skillNames}
       getSiteIcon={getSiteIcon}
       renderReference={renderMessageReference}
       renderLink={renderMessageLink}
@@ -340,6 +347,7 @@ const threadPartCapabilities = {
       text={text}
       linkUserFilePaths={options?.linkUserFilePaths}
       math={options?.math}
+      skillTags={options?.skillTags}
     />
   ),
   renderImage: (source: string, name: string) => (

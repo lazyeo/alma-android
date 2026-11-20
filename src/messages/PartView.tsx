@@ -15,6 +15,8 @@ export interface MarkdownRenderOptions {
   linkUserFilePaths?: boolean
   /** False for user-authored text, which is never rendered as formulas. */
   math?: boolean
+  /** True for user-authored text, where the desktop writes `<skill>` tags. */
+  skillTags?: boolean
 }
 
 export interface PartViewCapabilities {
@@ -36,6 +38,7 @@ export const PartView = memo(function PartView({
   nested,
   linkUserFilePaths = false,
   math = true,
+  skillTags = false,
   capabilities,
 }: {
   part: MessagePart
@@ -44,6 +47,7 @@ export const PartView = memo(function PartView({
   nested?: readonly NestedMessageRow[]
   linkUserFilePaths?: boolean
   math?: boolean
+  skillTags?: boolean
   capabilities: PartViewCapabilities
 }) {
   const t = useT()
@@ -99,6 +103,7 @@ export const PartView = memo(function PartView({
     return capabilities.renderMarkdown(parsed.visibleText, {
       linkUserFilePaths,
       math,
+      ...(skillTags ? { skillTags } : {}),
     })
   }
   if (part.type.startsWith('tool-') || part.type === 'dynamic-tool') {

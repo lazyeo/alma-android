@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import type { Components } from 'react-markdown'
+import { Sparkles } from 'lucide-react'
 import { MermaidPreview } from './MermaidPreview'
 import {
   closedFence,
@@ -23,6 +24,11 @@ import { baseRemarkPlugins } from './markdownPlugins'
 import remarkUserFilePaths from './remarkUserFilePaths'
 import { stripReferenceAtSigns as stripMessageReferenceAtSigns } from './references'
 import { getCachedSiteIcon } from './siteIconCache'
+import remarkSkillTags, {
+  encodeSkillTags,
+  SKILL_TAG_ELEMENT,
+} from './skillTags'
+import { useT } from '../i18n'
 
 const isReferenceUri = (url: string) => /^alma:\/\/(?!connect)[^/]+\//.test(url)
 const keepReferenceUrls = (url: string) =>
@@ -173,6 +179,25 @@ function MarkdownCode({
   )
 }
 
+/** A desktop skill tag (`<name>`) in user text, styled as a reference chip. */
+function SkillChip({
+  node,
+}: {
+  node?: { properties?: { dataSkill?: unknown } }
+}) {
+  const t = useT()
+  const name = String(node?.properties?.dataSkill ?? '')
+  const label = t('message.skillChip', { name })
+  return (
+    <span className="ref-chip" role="img" aria-label={label} title={label}>
+      <Sparkles size={13} strokeWidth={2} aria-hidden="true" />
+      <span>{name}</span>
+    </span>
+  )
+}
+
+const skillComponents = { [SKILL_TAG_ELEMENT]: SkillChip } as Components
+
 function MarkdownTable({
   children,
   node: _node,
@@ -196,6 +221,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   components,
   className = '',
   math: renderMath = true,
+  skillNames,
 }: {
   text: string
   linkUserFilePaths?: boolean
@@ -208,13 +234,17 @@ export const MarkdownContent = memo(function MarkdownContent({
   className?: string
   /** False for text the user typed: "(a)", "\\(x\\)" or "$5" are prose, not formulas. */
   math?: boolean
+  /** Known desktop skills: `<name>` tags for these render as chips. */
+  skillNames?: ReadonlySet<string>
 }) {
   const [loadedMath, setMath] = useState<typeof import('./richMath')>()
   const math = renderMath ? loadedMath : undefined
   // Assistant text renders $…$ like the desktop does; guardCurrency keeps
   // amounts such as "$5 and $10" literal. \(…\) and \[…\] become dollar math.
+  const skills = Boolean(skillNames?.size)
+  const tagged = skillNames ? encodeSkillTags(text, skillNames) : text
   const guarded = guardCurrency(
-    renderMath ? normalizeMathDelimiters(text) : text,
+    renderMath ? normalizeMathDelimiters(tagged) : tagged,
   )
   const needsMath =
     renderMath &&
@@ -226,10 +256,11 @@ export const MarkdownContent = memo(function MarkdownContent({
     () => [
       ...baseRemarkPlugins,
       ...(math ? [math.remarkMath as RemarkPlugin] : []),
+      ...(skills ? [remarkSkillTags as RemarkPlugin] : []),
       ...(references ? [() => stripMessageReferenceAtSigns] : []),
       ...(linkUserFilePaths ? [remarkUserFilePaths] : []),
     ],
-    [math, references, linkUserFilePaths],
+    [math, skills, references, linkUserFilePaths],
   )
   const rehypePlugins = useMemo<
     ComponentProps<typeof Markdown>['rehypePlugins']
@@ -243,6 +274,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   const markdownComponents = useMemo(
     (): Components => ({
       ...components,
+      ...skillComponents,
 
       a({ href, children, node, ...props }) {
         if (href && isReferenceUri(href) && renderReference)
@@ -278,6 +310,7 @@ export const MarkdownContent = memo(function MarkdownContent({
     math ? 'math' : 'plain',
     references ? 'references' : 'no-references',
     linkUserFilePaths ? 'file-paths' : 'no-file-paths',
+    skills ? 'skills' : 'no-skills',
     callbackIdentity(components),
     callbackIdentity(renderReference),
     callbackIdentity(renderLink),

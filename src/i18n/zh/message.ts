@@ -13,6 +13,7 @@ export const message: CatalogShape<typeof source> = {
   renderFailed: '无法显示这条消息。',
   prompt: '提示词',
   attachment: '附件',
+  skillChip: '技能：{name}',
   unsupportedPart: '暂时无法在这里显示此内容。',
   voice: {
     label: '语音消息',

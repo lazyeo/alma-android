@@ -152,6 +152,7 @@ export const PersonaMessageView = memo(function PersonaMessageView({
                   live={false}
                   linkUserFilePaths={alma}
                   math={alma}
+                  skillTags={!alma}
                   capabilities={capabilities}
                 />
               </div>

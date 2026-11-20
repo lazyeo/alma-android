@@ -10,6 +10,7 @@ export const message = {
   renderFailed: 'This message could not be displayed.',
   prompt: 'Prompt',
   attachment: 'Attachment',
+  skillChip: 'Skill: {name}',
   unsupportedPart: 'This content cannot be shown here yet.',
   voice: {
     label: 'Voice message',

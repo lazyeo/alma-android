@@ -121,6 +121,7 @@ export function MessageView({
             }
             linkUserFilePaths={row.message.role === 'assistant'}
             math={row.message.role !== 'user'}
+            skillTags={row.message.role === 'user'}
             capabilities={capabilities}
           />
         ))

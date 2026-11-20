@@ -90,3 +90,60 @@ export function restoreSkillTags(text: string): string {
     return `<${decodeName(encoded)}>`
   })
 }
+
+interface MarkdownNode {
+  type: string
+  value?: string
+  url?: string
+  alt?: string | null
+  title?: string | null
+  children?: MarkdownNode[]
+  data?: { hName?: string; hProperties?: Record<string, unknown> }
+}
+
+/** The element name a skill chip reaches the markdown components as. */
+export const SKILL_TAG_ELEMENT = 'alma-skill'
+
+function transformSkillTags(node: MarkdownNode) {
+  if (
+    node.type === 'code' ||
+    node.type === 'inlineCode' ||
+    node.type === 'html'
+  ) {
+    if (node.value) node.value = restoreSkillTags(node.value)
+    return
+  }
+  // Attribute text (link targets, image alt text) has no room for a chip.
+  for (const key of ['url', 'alt', 'title'] as const) {
+    const value = node[key]
+    if (typeof value === 'string') node[key] = restoreSkillTags(value)
+  }
+  if (!node.children) return
+  const next: MarkdownNode[] = []
+  for (const child of node.children) {
+    if (child.type !== 'text' || !child.value) {
+      transformSkillTags(child)
+      next.push(child)
+      continue
+    }
+    for (const segment of decodeSkillTags(child.value))
+      next.push(
+        segment.type === 'text'
+          ? { type: 'text', value: segment.text }
+          : {
+              type: 'skillTag',
+              children: [],
+              data: {
+                hName: SKILL_TAG_ELEMENT,
+                hProperties: { dataSkill: segment.name },
+              },
+            },
+      )
+  }
+  node.children = next
+}
+
+/** Turns placeholders from `encodeSkillTags` into chip elements. */
+export default function remarkSkillTags() {
+  return (tree: MarkdownNode) => transformSkillTags(tree)
+}
