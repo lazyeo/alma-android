@@ -167,6 +167,16 @@ Thread detail includes message rows. A row contains its own database id plus a n
 
 `PUT /api/threads/:id` is also used for model/composer preferences, workspace moves, GTD status, favorites, and pinning. Organization-only writes include top-level `skipUpdatedAt: true` so they do not reorder recency lists.
 
+### Skill tags in user messages
+
+**Verified (desktop 0.4.910 renderer source).** Picking a skill in the desktop composer inserts the literal text `<skillName>` into the message, delimited by whitespace (`(?:^|\s)<name>(?=\s|$)`), and adds the skill's id to the thread's `skillIds`. A stored user text part therefore reads like `<code-review> please review this`. The desktop renders `<…>` in a user text part as a skill chip only when the inner text has no whitespace and is the name of one of its enabled skills; anything else, such as `<sha>` or `<threadId>`, stays literal text.
+
+```text
+GET /api/skills
+```
+
+returns an array of `{ id, name, description, allowedTools, metadata, path, source, enabled, sortOrder, updatedAt }`. Names contain no spaces and may be CJK. The phone fetches it only once a user message contains a `<…>` candidate, keeps the enabled names per desktop for the session, and renders matching tags in user text (outside code) as chips; until the names are known, or for an unknown name, the text renders as typed. Assistant text is never changed. Desktops without the route answer 404, which means no skills.
+
 ### Project card
 
 **Verified.** A workspace can expose a project card through:
