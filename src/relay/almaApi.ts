@@ -28,6 +28,7 @@ import {
   type AlmaVitalsResult,
   type PersonalAgentResult,
 } from '../screens/personalAgent'
+import { parsePastMain, type PastMainResult } from '../alma/pastMain'
 import type { LiveSubagentSnapshot } from '../screens/subagentLive'
 import {
   TunnelRequestTimeoutError,
@@ -1554,6 +1555,24 @@ export class AlmaApi {
         status: 'ok',
         personal: parsePersonalAgent(
           await this.request<unknown>('/api/personal'),
+        ),
+      }
+    } catch (error) {
+      if (error instanceof AlmaHttpError && error.status === 404)
+        return { status: 'unsupported' }
+      throw error
+    }
+  }
+  /**
+   * Her former main conversations, newest first; a 404 means the desktop
+   * predates 0.4.910.
+   */
+  async getPersonalPast(): Promise<PastMainResult> {
+    try {
+      return {
+        status: 'ok',
+        threads: parsePastMain(
+          await this.request<unknown>('/api/personal/past'),
         ),
       }
     } catch (error) {

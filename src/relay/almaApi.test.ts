@@ -1085,6 +1085,34 @@ describe('personal agent routes', () => {
     await expect(apiWith(respond(500, {})).getPersonal()).rejects.toThrow()
   })
 
+  it('reads past main conversations from GET /api/personal/past', async () => {
+    const fetch = respond(200, {
+      threads: [
+        { threadId: 't-2', until: '2026-11-20T08:00:00.000Z', title: 'Two' },
+        { threadId: 't-1', until: '2026-11-01T08:00:00.000Z', title: '' },
+      ],
+    })
+
+    await expect(apiWith(fetch).getPersonalPast()).resolves.toEqual({
+      status: 'ok',
+      threads: [
+        { threadId: 't-2', until: '2026-11-20T08:00:00.000Z', title: 'Two' },
+        { threadId: 't-1', until: '2026-11-01T08:00:00.000Z', title: '' },
+      ],
+    })
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/personal/past',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('maps a missing past route on older desktops to unsupported', async () => {
+    await expect(apiWith(respond(404, {})).getPersonalPast()).resolves.toEqual({
+      status: 'unsupported',
+    })
+    await expect(apiWith(respond(500, {})).getPersonalPast()).rejects.toThrow()
+  })
+
   it('sets the personal main thread with PUT /api/personal/main', async () => {
     const fetch = respond(200, { threadId: 'thread-1' })
     await apiWith(fetch).setPersonalMain('thread-1')
