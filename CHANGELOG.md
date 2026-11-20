@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Nothing yet.
+- The Alma screen lists her past conversations (threads that used to be her main conversation) behind a History button in the header; tap one to open it as a normal thread (Alma Desktop 0.4.910 and later) (2026-11-21).
 
 ## [0.1.11] - 2026-11-26
 
@@ -45,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Sharing into Alma's own conversation from the Android share sheet sends the shared image and text instead of opening her page with nothing sent. If she cannot be reached, her page says the share has not been sent and offers a retry; a shared file the phone could not read, or a share with nothing in it, is explained on the share page instead of being dropped (2026-11-14).
 - With more than one desktop paired, share-sheet targets name their desktop, such as "Alma on Mac mini", so the Alma conversations of different desktops can be told apart (2026-11-14).
 - Non-image attachments, such as a 3MF, ZIP or PDF, showed a broken image preview in the composer and a bare name in sent messages; they now show as a file card with an icon for their type and their size (or their extension when the size is not known) (2026-11-17).
+
 ## [0.1.9] - 2026-11-14
 
 ### Added

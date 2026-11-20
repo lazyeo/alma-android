@@ -212,6 +212,21 @@ GET /api/activity-recorder/suggestions
 
 Settings fields vary by Alma Desktop version. New fields must be treated as optional, with local fallbacks.
 
+### Personal agent
+
+The Alma screen uses the personal agent routes:
+
+```text
+GET /api/personal
+PUT /api/personal/main
+GET /api/personal/past
+GET /api/alma/vitals
+```
+
+`GET /api/personal` (desktop 0.4.407 and later) returns her main conversation's `threadId` (or null), today's spend and budget, and the counts of running work and pending approvals. `PUT /api/personal/main` with `{ threadId }` makes a thread her main conversation; the phone only calls it while setting up a desktop that has none.
+
+**Verified (desktop 0.4.910 source).** `GET /api/personal/past` returns `{ threads: [{ threadId, until, title }] }`: the threads that used to be her main conversation, newest first. `until` is an ISO-8601 time when the thread stopped being the main one, and `title` may be empty. The current main thread is left out, and the desktop drops threads that no longer exist. The phone shows the list read-only from a History button in the Alma header, shown only when the list is not empty, and opens a row as a normal thread. It skips entries without a non-empty string `threadId`, and shows an empty title as an untitled thread. Desktops before 0.4.910 answer 404, which the phone treats as no list rather than an error.
+
 ### Approvals and questions
 
 **Verified.** These routes are handled by the desktop relay process:
