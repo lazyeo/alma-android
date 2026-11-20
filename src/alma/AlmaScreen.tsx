@@ -12,6 +12,10 @@ import { useAlmaPresence } from './AlmaPresence'
 import { AlmaShell } from './AlmaShell'
 import { useAlmaDeferHeavy } from './almaExpand'
 import { useAlmaHandoff } from './almaHandoff'
+import {
+  PastConversationsContext,
+  usePastConversations,
+} from './PastConversations'
 
 // React 18 has no typed `inert`; the empty string sets the attribute.
 const inert = (on: boolean) =>
@@ -20,7 +24,7 @@ const inert = (on: boolean) =>
 /** `/d/:desktopId/alma`: the personal agent's main thread as a messenger. */
 export function AlmaScreen() {
   const t = useT()
-  const { pairing } = useConnection()
+  const { api, pairing } = useConnection()
   const presence = useAlmaPresence()
   const refresh = presence?.refresh
   const startSetup = presence?.startSetup
@@ -57,6 +61,12 @@ export function AlmaScreen() {
   useEffect(() => {
     if (!deferred && needsSetup && setup === 'idle') startSetup?.()
   }, [deferred, needsSetup, setup, startSetup])
+  // Her former main conversations, after the expand like everything heavy.
+  const conversations = usePastConversations(api, !deferred)
+  const past = useMemo(
+    () => ({ desktopId: pairing.id, conversations }),
+    [pairing.id, conversations],
+  )
   const backPath = desktopThreadsPath(pairing.id)
   const persona = useMemo<PersonaChrome>(
     () => ({
@@ -105,31 +115,33 @@ export function AlmaScreen() {
   // One grid cell holds both layers, so the shell and the thread share a
   // box; the thread keeps its tree when the shell leaves.
   return (
-    <div className="alma-handoff" data-alma-handoff={phase}>
-      <div
-        ref={realLayer}
-        className="alma-handoff-layer alma-handoff-real"
-        aria-hidden={covered || undefined}
-        {...inert(covered)}
-      >
-        {phase === 'shell' || !threadId ? null : (
-          <PersonaThreadScreen threadId={threadId} persona={persona} />
+    <PastConversationsContext.Provider value={past}>
+      <div className="alma-handoff" data-alma-handoff={phase}>
+        <div
+          ref={realLayer}
+          className="alma-handoff-layer alma-handoff-real"
+          aria-hidden={covered || undefined}
+          {...inert(covered)}
+        >
+          {phase === 'shell' || !threadId ? null : (
+            <PersonaThreadScreen threadId={threadId} persona={persona} />
+          )}
+        </div>
+        {phase === 'real' && threadId ? null : (
+          <div
+            className="alma-handoff-layer alma-handoff-shell"
+            aria-hidden={covered ? undefined : true}
+            {...inert(!covered)}
+          >
+            <AlmaShell
+              desktopId={pairing.id}
+              threadId={threadId}
+              backPath={backPath}
+              notice={notice}
+            />
+          </div>
         )}
       </div>
-      {phase === 'real' && threadId ? null : (
-        <div
-          className="alma-handoff-layer alma-handoff-shell"
-          aria-hidden={covered ? undefined : true}
-          {...inert(!covered)}
-        >
-          <AlmaShell
-            desktopId={pairing.id}
-            threadId={threadId}
-            backPath={backPath}
-            notice={notice}
-          />
-        </div>
-      )}
-    </div>
+    </PastConversationsContext.Provider>
   )
 }

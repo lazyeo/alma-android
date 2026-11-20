@@ -8,6 +8,7 @@ import { presenceFace, useAlmaPresence } from './AlmaPresence'
 import { almaStatusLine } from './almaStatus'
 import { recordAvatarBox } from './avatarFlight'
 import { useMeasuredBox } from './measuredBox'
+import { PastConversationsButton } from './PastConversations'
 
 /**
  * Alma's own header: her face at top-left (the landing spot of the avatar
@@ -15,8 +16,9 @@ import { useMeasuredBox } from './measuredBox'
  * `generating` comes from the open thread, which knows a reply started
  * before the shared activity feed does. On split layouts her face is the
  * split shell's dock across the rail edge instead (`AlmaDock`), so the
- * header leaves room for it and draws none of its own. The trailing menu
- * carries the thread's files entry, as a normal thread's header menu does.
+ * header leaves room for it and draws none of its own. The trailing actions
+ * hold the History button (her former main conversations, when there are any)
+ * and the thread's files menu, as a normal thread's header menu does.
  */
 export function AlmaHeader({
   generating,
@@ -71,8 +73,9 @@ export function AlmaHeader({
           </p>
         ) : null}
       </div>
-      {files ? (
-        <div className="detail-actions">
+      <div className="detail-actions">
+        <PastConversationsButton />
+        {files ? (
           <AnchoredMenu
             open={menuOpen}
             onOpenChange={setMenuOpen}
@@ -96,8 +99,8 @@ export function AlmaHeader({
               },
             ]}
           />
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </header>
   )
 }

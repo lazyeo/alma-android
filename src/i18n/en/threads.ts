@@ -136,6 +136,12 @@ export const threads = {
     // A share into her thread that could not be handed to her yet.
     shareUnsent:
       'Alma isn’t reachable right now, so your shared message hasn’t been sent.',
+    // Threads that used to be her main conversation (read-only list).
+    past: {
+      title: 'Past conversations',
+      open: 'Show past conversations',
+      until: 'Until {date}',
+    },
     showThinking: 'Show thinking',
     hideThinking: 'Hide thinking',
     mood: {
