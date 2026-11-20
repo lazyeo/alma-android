@@ -1554,6 +1554,25 @@ function route(method: string, path: string, body?: unknown): TunnelResponse {
           pendingApprovals: fixtureMode === 'alma-busy' ? 1 : 0,
         })
       : json(404, { error: 'Not found' })
+  // Her former main conversations: two ordinary fixture threads, newest
+  // first, as the desktop lists them.
+  if (pathname === '/api/personal/past')
+    return almaFixture
+      ? json(200, {
+          threads: [
+            {
+              threadId: 't-long',
+              until: new Date(minutesAgo(60 * 24 * 3)).toISOString(),
+              title: thread('t-long')?.title ?? '',
+            },
+            {
+              threadId: 't-ctx',
+              until: new Date(minutesAgo(60 * 24 * 12)).toISOString(),
+              title: '',
+            },
+          ],
+        })
+      : json(404, { error: 'Not found' })
   if (pathname === '/api/alma/vitals')
     return almaFixture
       ? json(200, { mood: 'content', energy: 7, valence: 6, level: 'awake' })
