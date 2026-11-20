@@ -1018,6 +1018,49 @@ describe('live sub-agent snapshots', () => {
   })
 })
 
+describe('skill names', () => {
+  const respond = (status: number, body: unknown) =>
+    vi.fn().mockResolvedValue({
+      status,
+      json: async () => body,
+      text: async () => '',
+      headers: {},
+    })
+
+  it('reads enabled skill names from GET /api/skills', async () => {
+    const fetch = respond(200, [
+      { id: 's1', name: 'code-review', enabled: true },
+      { id: 's2', name: 'alma手机端迭代交付', enabled: true },
+      { id: 's3', name: 'turned-off', enabled: false },
+      { id: 's4', name: 'has space' },
+      { id: 's5' },
+      null,
+    ])
+    const api = new AlmaApi({ fetch, openWebSocket: vi.fn() } as any)
+    expect(await api.listSkillNames()).toEqual(
+      new Set(['code-review', 'alma手机端迭代交付']),
+    )
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/skills',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    expect(() => assertSafePath('/api/skills', 'GET')).not.toThrow()
+  })
+
+  it('treats a missing route as no skills and other failures as errors', async () => {
+    const old = new AlmaApi({
+      fetch: respond(404, {}),
+      openWebSocket: vi.fn(),
+    } as any)
+    expect(await old.listSkillNames()).toEqual(new Set())
+    const broken = new AlmaApi({
+      fetch: respond(500, {}),
+      openWebSocket: vi.fn(),
+    } as any)
+    await expect(broken.listSkillNames()).rejects.toThrow()
+  })
+})
+
 describe('personal agent routes', () => {
   const respond = (status: number, body: unknown) =>
     vi.fn().mockResolvedValue({

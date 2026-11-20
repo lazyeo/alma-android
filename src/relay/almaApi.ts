@@ -1138,6 +1138,31 @@ export class AlmaApi {
       throw error
     }
   }
+  /**
+   * `GET /api/skills`: the names of the desktop's enabled skills, which the
+   * desktop renders as chips where a user message says `<name>`. Desktops
+   * without the route have none to show.
+   */
+  async listSkillNames(): Promise<Set<string>> {
+    try {
+      const skills = await this.request<unknown>('/api/skills')
+      const names = new Set<string>()
+      if (Array.isArray(skills))
+        for (const skill of skills as { name?: unknown; enabled?: unknown }[])
+          if (
+            skill &&
+            typeof skill.name === 'string' &&
+            skill.name &&
+            !/[\s<>]/.test(skill.name) &&
+            skill.enabled !== false
+          )
+            names.add(skill.name)
+      return names
+    } catch (error) {
+      if (isUnsupportedEndpoint(error)) return new Set()
+      throw error
+    }
+  }
   getThreadFileWrites(threadId: string) {
     return this.request<{ fileWrites: ThreadFileWrite[] }>(
       `/api/threads/${encodeURIComponent(threadId)}/file-writes`,
