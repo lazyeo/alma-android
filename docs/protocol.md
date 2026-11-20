@@ -169,7 +169,7 @@ Thread detail includes message rows. A row contains its own database id plus a n
 
 ### Skill tags in user messages
 
-**Verified (desktop 0.4.910 renderer source).** Picking a skill in the desktop composer inserts the literal text `<skillName>` into the message, delimited by whitespace (`(?:^|\s)<name>(?=\s|$)`), and adds the skill's id to the thread's `skillIds`. A stored user text part therefore reads like `<code-review> please review this`. The desktop renders `<…>` in a user text part as a skill chip only when the inner text has no whitespace and is the name of one of its enabled skills; anything else, such as `<sha>` or `<threadId>`, stays literal text.
+**Verified (desktop 0.4.910 renderer source).** Picking a skill in the desktop composer inserts the literal text `<skillName>` into the message, delimited by whitespace (`(?:^|\s)<name>(?=\s|$)`), and adds the skill's id to the thread's `skillIds`. A stored user text part therefore reads like `<code-review> please review this`. The desktop renderer then shows any `<…>` in a user text part as a skill chip, with no boundary check, when the inner text has no space and is the name of one of its enabled skills; anything else, such as `<sha>` or `<threadId>`, stays literal text.
 
 ```text
 GET /api/skills

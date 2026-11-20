@@ -50,16 +50,31 @@ describe('splitSkillTags', () => {
       expect(splitSkillTags(text, names)).toEqual([{ type: 'text', text }])
   })
 
-  it('needs whitespace boundaries and a name without spaces', () => {
-    for (const text of [
-      'x<code-review> y',
-      '<code-review>, then',
-      '(<code-review>)',
-      '<code review> hi',
-      '<<code-review>> hi',
-      '<> hi',
-    ])
+  it('needs a name without spaces', () => {
+    for (const text of ['<code review> hi', '<> hi', '< code-review> hi'])
       expect(splitSkillTags(text, names)).toEqual([{ type: 'text', text }])
+  })
+
+  it('chips a known tag wherever it sits, like the desktop renderer', () => {
+    expect(splitSkillTags('x<code-review> y', names)).toEqual([
+      { type: 'text', text: 'x' },
+      { type: 'skill', name: 'code-review' },
+      { type: 'text', text: ' y' },
+    ])
+    expect(splitSkillTags('(<code-review>)', names)).toEqual([
+      { type: 'text', text: '(' },
+      { type: 'skill', name: 'code-review' },
+      { type: 'text', text: ')' },
+    ])
+    expect(splitSkillTags('<code-review>, then', names)).toEqual([
+      { type: 'skill', name: 'code-review' },
+      { type: 'text', text: ', then' },
+    ])
+    expect(splitSkillTags('<<code-review>> hi', names)).toEqual([
+      { type: 'text', text: '<' },
+      { type: 'skill', name: 'code-review' },
+      { type: 'text', text: '> hi' },
+    ])
   })
 
   it('returns the text untouched when no names are known', () => {
@@ -71,10 +86,11 @@ describe('splitSkillTags', () => {
 })
 
 describe('hasSkillTagCandidate', () => {
-  it('spots bracketed words on whitespace boundaries only', () => {
+  it('spots bracketed words without spaces', () => {
     expect(hasSkillTagCandidate('<code-review> hi')).toBe(true)
     expect(hasSkillTagCandidate('show <sha>')).toBe(true)
-    expect(hasSkillTagCandidate('a<b>c and 1 < 2 > 0')).toBe(false)
+    expect(hasSkillTagCandidate('a<b>c')).toBe(true)
+    expect(hasSkillTagCandidate('1 < 2 > 0')).toBe(false)
     expect(hasSkillTagCandidate('plain text')).toBe(false)
   })
 })

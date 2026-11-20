@@ -1,15 +1,16 @@
 /**
- * The desktop composer inserts a picked skill as the literal text `<name>`,
- * delimited by whitespace, and renders a chip for it when the name is one of
- * its skills. Anything else in angle brackets (`<sha>`, `<b>`) is plain text.
+ * The desktop composer inserts a picked skill as the literal text `<name>`
+ * (with whitespace around it), and its message renderer shows a chip for any
+ * `<name>` whose name is one of its skills, wherever it sits. Anything else in
+ * angle brackets (`<sha>`, `<b>`) is plain text.
  */
 export type SkillTagSegment =
   { type: 'text'; text: string } | { type: 'skill'; name: string }
 
-// Same boundaries as the desktop composer: start or whitespace before the tag,
-// whitespace or end after it. The name itself has no whitespace or brackets.
-const SKILL_TAG_RE = /(^|\s)<([^\s<>]+)>(?=\s|$)/g
-const CANDIDATE_RE = /(?:^|\s)<[^\s<>]+>(?=\s|$)/
+// Same rule as the desktop message renderer: no boundary check around the
+// tag; the name itself has no whitespace or brackets.
+const SKILL_TAG_RE = /<([^\s<>]+)>/g
+const CANDIDATE_RE = /<[^\s<>]+>/
 
 /** True when `text` contains something that could be a skill tag. */
 export function hasSkillTagCandidate(text: string): boolean {
@@ -25,9 +26,9 @@ export function splitSkillTags(
   let cursor = 0
   if (names.size)
     for (const match of text.matchAll(SKILL_TAG_RE)) {
-      const name = match[2]
+      const name = match[1]
       if (!names.has(name)) continue
-      const start = (match.index ?? 0) + match[1].length
+      const start = match.index ?? 0
       if (start > cursor)
         segments.push({ type: 'text', text: text.slice(cursor, start) })
       segments.push({ type: 'skill', name })
