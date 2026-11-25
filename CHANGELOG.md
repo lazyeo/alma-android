@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The folded thread composer keeps its capsule shape for a single line without attachments. Attachments and drafts that wrap now use the regular panel corners.
 
+### Fixed
+
+- Formulas in assistant replies render as on the desktop: inline `$…$` (such as $\omega(\mathbf q)$, $(1/3,0,1/4)$ or $15$, also in table cells) and LaTeX's `\(…\)` and `\[…\]`, which showed as raw text or stray brackets. Money such as "$5 and $10", "$5-$10" or "$1,000" stays plain text, and messages you typed still never render math (2026-11-26).
+
 ## [0.1.11] - 2026-11-26
 
 ### Added
