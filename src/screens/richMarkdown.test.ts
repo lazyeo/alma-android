@@ -76,7 +76,7 @@ it('turns \\( \\) and \\[ \\] into dollar math outside code', () => {
     '- a\n  $$\n  y\n  $$',
   )
   // Mid-sentence display math stays in the sentence.
-  expect(normalizeMathDelimiters('so \\[z\\] holds')).toBe('so $$z$$ holds')
+  expect(normalizeMathDelimiters('so \\[z^2\\] holds')).toBe('so $$z^2$$ holds')
   const code = '`\\(a\\)`\n\n```\n\\[b\\]\n```'
   expect(normalizeMathDelimiters(code)).toBe(code)
 })
@@ -87,6 +87,50 @@ it('leaves escaped brackets that are not math alone', () => {
     '- \\[ \\] todo\n- \\[x\\] done',
     'literal \\\\(a\\\\)',
     'open \\( never closed\n\nnext \\)',
+    'Pick \\[optional\\] args',
+    '[see \\[1\\]](https://x.y) and \\[2\\].',
+    'path C:\\(x86\\)\\bin',
+    'cost \\(\\$5\\)',
   ])
     expect(normalizeMathDelimiters(text)).toBe(text)
+})
+
+it('converts each formula on its own, whatever comes before it', () => {
+  expect(normalizeMathDelimiters('Let \\(x\\) be real.')).toBe(
+    'Let $x$ be real.',
+  )
+  // A rejected opener (in code, unclosed, cut by a paragraph) skips only itself.
+  expect(
+    normalizeMathDelimiters('Use `\\(` in regex. Then \\(x^2\\) here.'),
+  ).toBe('Use `\\(` in regex. Then $x^2$ here.')
+  expect(normalizeMathDelimiters('Partial \\[ a+b\nmore \\(y\\)')).toBe(
+    'Partial \\[ a+b\nmore $y$',
+  )
+  expect(
+    normalizeMathDelimiters('Literal \\[ bracket\n\nNext \\(y\\) para.'),
+  ).toBe('Literal \\[ bracket\n\nNext $y$ para.')
+  // Adjacent formulas must not fuse into a `$$` run.
+  expect(normalizeMathDelimiters('\\(a\\)\\(b\\)')).toBe('$a$ $b$')
+})
+
+it('keeps blockquote markers and table cells intact around \\[ \\] and \\( \\)', () => {
+  expect(normalizeMathDelimiters('> \\[\n> a+b\n> \\]')).toBe(
+    '> $$\n> a+b\n> $$',
+  )
+  // A bare | would end the GFM cell; \vert typesets the same bar.
+  expect(normalizeMathDelimiters('| h |\n| --- |\n| \\(|x|\\) |')).toBe(
+    '| h |\n| --- |\n| $\\vert x\\vert$ |',
+  )
+})
+
+it('treats CJK or punctuation-ended spans, prose $words and autolinks as text', () => {
+  expect(guardCurrency('费用$100，公式$x$')).toBe('费用\\$100，公式$x$')
+  expect(guardCurrency('约$5（即$x$）')).toBe('约\\$5（即$x$）')
+  expect(guardCurrency('Pay $5.$x$ is next')).toBe('Pay \\$5.$x$ is next')
+  expect(guardCurrency('Set $HOME and $PATH first.')).toBe(
+    'Set \\$HOME and $PATH first.',
+  )
+  expect(guardCurrency('padded $ x $ math')).toBe('padded $ x $ math')
+  const link = '<https://x.com/p/$5-$10> and <b title="$5">b</b>'
+  expect(guardCurrency(link)).toBe(link)
 })
