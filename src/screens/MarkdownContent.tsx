@@ -11,7 +11,11 @@ import {
 } from 'react'
 import type { Components } from 'react-markdown'
 import { MermaidPreview } from './MermaidPreview'
-import { closedFence, guardCurrency } from './richMarkdown'
+import {
+  closedFence,
+  guardCurrency,
+  normalizeMathDelimiters,
+} from './richMarkdown'
 import Markdown, { defaultUrlTransform, type ExtraProps } from 'react-markdown'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { CodeBlock } from './CodeBlock'
@@ -207,19 +211,21 @@ export const MarkdownContent = memo(function MarkdownContent({
 }) {
   const [loadedMath, setMath] = useState<typeof import('./richMath')>()
   const math = renderMath ? loadedMath : undefined
-  // Single dollars stay literal, as on the desktop (chat.singleDollarTextMath
-  // defaults to off there), so only $$ and math fences need KaTeX.
-  const needsMath = renderMath && /\$\$|```math|~~~math/.test(text)
+  // Assistant text renders $…$ like the desktop does; guardCurrency keeps
+  // amounts such as "$5 and $10" literal. \(…\) and \[…\] become dollar math.
+  const guarded = guardCurrency(
+    renderMath ? normalizeMathDelimiters(text) : text,
+  )
+  const needsMath =
+    renderMath &&
+    /\$\$|```math|~~~math|(?<![\\$])\$[^$\n]+(?<!\\)\$/.test(guarded)
   useEffect(() => {
     if (needsMath) void import('./richMath').then(setMath)
   }, [needsMath])
-  const guarded = guardCurrency(text)
   const remarkPlugins = useMemo(
     () => [
       ...baseRemarkPlugins,
-      ...(math
-        ? [[math.remarkMath, { singleDollarTextMath: false }] as RemarkPlugin]
-        : []),
+      ...(math ? [math.remarkMath as RemarkPlugin] : []),
       ...(references ? [() => stripMessageReferenceAtSigns] : []),
       ...(linkUserFilePaths ? [remarkUserFilePaths] : []),
     ],

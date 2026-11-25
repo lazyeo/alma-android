@@ -89,18 +89,84 @@ async function renderBesideLoadedMath(node: React.ReactNode) {
   return view
 }
 
-it('keeps single-dollar spans and escaped parentheses literal in assistant text', async () => {
+// Formulas from assistant replies that rendered raw (official issue screenshots).
+const POLARIZATION =
+  'I(\\mathbf Q,\\omega)\\ \\propto\\ \\big[1+(\\hat{\\mathbf Q}\\cdot\\hat n)^2\\big]\\,S_\\perp(\\mathbf Q,\\omega)'
+const DOMAIN_AVERAGE =
+  '\\big\\langle(\\hat{\\mathbf Q}\\cdot\\hat n)^2\\big\\rangle=\\tfrac12\\big(1-\\hat Q_c^2\\big)'
+
+function expectOnlyMath(subject: Element, count: number) {
+  expect(subject.querySelectorAll('.katex')).toHaveLength(count)
+  expect(subject.querySelector('.katex-error')).toBeNull()
+  // Delimiters left in the visible text mean a formula did not parse.
+  const visible = [...subject.querySelectorAll('p, td, th, li')]
+    .map((node) => {
+      const copy = node.cloneNode(true) as Element
+      copy.querySelectorAll('.katex').forEach((math) => math.remove())
+      return copy.textContent
+    })
+    .join('\n')
+  expect(visible).not.toMatch(/\$|\\\(|\\\[/)
+}
+
+it('renders single-dollar math in assistant text, including inside tables', async () => {
   const { container } = await renderBesideLoadedMath(
     <MarkdownContent
       className="subject"
-      text={'(a) 和 (b)，\\(x\\)，价格 $5 和 $10，$x$ 与 $y$。$$z$$'}
+      text={[
+        '色散 $\\omega(\\mathbf q)$ 与 $\\hat n$ 无关，取 $15$ 或 $1,1,1$。',
+        '',
+        '| 论文中的路径 | 约化 q |',
+        '| --- | --- |',
+        '| $(-1.5,0,l)$，以及 Γ–K | $(1/3,0,1/4)$ |',
+      ].join('\n')}
     />,
   )
   const subject = container.querySelector('.subject')!
-  expect(subject.querySelectorAll('.katex')).toHaveLength(1)
-  // CommonMark drops the backslash escapes; the parentheses stay prose.
+  expectOnlyMath(subject, 6)
+  const cells = subject.querySelectorAll('tbody td')
+  expect(cells).toHaveLength(2)
+  expect(cells[0].querySelectorAll('.katex')).toHaveLength(1)
+  expect(cells[0].textContent).toContain('，以及 Γ–K')
+  expect(cells[1].querySelectorAll('.katex')).toHaveLength(1)
+})
+
+it('renders display math written with $$ or \\[ \\] and inline \\( \\)', async () => {
+  const { container } = await renderBesideLoadedMath(
+    <MarkdownContent
+      className="subject"
+      text={[
+        '对非极化 INS，转动的全部效果就是一个几何因子：',
+        `$$${POLARIZATION}$$`,
+        '同一式子：',
+        '\\[',
+        POLARIZATION,
+        '\\]',
+        '平均后',
+        `\\[${DOMAIN_AVERAGE}\\]`,
+        '',
+        '手性是相对 \\(\\hat n\\) 定义的。',
+      ].join('\n')}
+    />,
+  )
+  const subject = container.querySelector('.subject')!
+  expectOnlyMath(subject, 4)
+  expect(subject.querySelectorAll('.katex-display')).toHaveLength(2)
+})
+
+it('keeps money and prose parentheses literal in assistant text', async () => {
+  const { container } = await renderBesideLoadedMath(
+    <MarkdownContent
+      className="subject"
+      text={
+        '(a) 和 (b)。Pay $5 and $10, $5-$10 or $1,000 today; `\\(x\\)` stays code.'
+      }
+    />,
+  )
+  const subject = container.querySelector('.subject')!
+  expect(subject.querySelector('.katex')).toBeNull()
   expect(subject.textContent).toContain(
-    '(a) 和 (b)，(x)，价格 $5 和 $10，$x$ 与 $y$。',
+    '(a) 和 (b)。Pay $5 and $10, $5-$10 or $1,000 today; \\(x\\) stays code.',
   )
 })
 
