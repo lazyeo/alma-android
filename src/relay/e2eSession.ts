@@ -42,6 +42,27 @@ export interface PairingConfig {
   deviceName?: string
 }
 
+/**
+ * The sender's counter carried in the last 8 bytes of the 12-byte IV
+ * (inverse of `makeCounterIv`).
+ */
+export function frameCounter(wire: Uint8Array): bigint {
+  if (wire.length < 12) throw new Error('Encrypted relay frame is too short')
+  return new DataView(wire.buffer, wire.byteOffset, 12).getBigUint64(4, false)
+}
+
+/**
+ * A desktop→phone frame arrived out of sequence. Relay 1.5 keeps the phone
+ * socket open across a desktop reconnect and may lose frames that were in
+ * flight; the gap is only visible here, so the session must end.
+ */
+export class FrameOrderError extends Error {
+  override name = 'FrameOrderError'
+  constructor(expected: bigint, got: bigint) {
+    super(`E2E frame out of order (expected #${expected}, got #${got})`)
+  }
+}
+
 const asBytes = async (data: unknown): Promise<Uint8Array> => {
   if (data instanceof Uint8Array) return data
   if (data instanceof ArrayBuffer) return new Uint8Array(data)
@@ -54,11 +75,18 @@ const asBytes = async (data: unknown): Promise<Uint8Array> => {
 
 export class E2ESession {
   state: SessionState = 'init'
+  /** Why the session last failed; read by the tunnel's link-drop log. */
+  failure?: Error
+  /** WebSocket close code when a ready session's socket closed. */
+  closeCode?: number
   onFrame?: (frame: any) => void
   onState?: (state: SessionState) => void
   private socket?: RelayWebSocket
   private keys?: Awaited<ReturnType<typeof deriveSessionKeys>>
   private sendCounter = 0n
+  // The desktop numbers its frames from 0, one per frame (checked live on
+  // 0.4.1200: 69 frames over HTTP and /ws/threads read 0…68).
+  private receiveCounter = 0n
   private binary = false
   private receiveChain = Promise.resolve()
   private sendChain = Promise.resolve()
@@ -108,6 +136,11 @@ export class E2ESession {
     const pair = await createKeyPair()
     const nonce = crypto.getRandomValues(new Uint8Array(16))
     const socket = this.webSocketFactory(url.toString())
+    this.failure = undefined
+    this.closeCode = undefined
+    this.sendCounter = 0n
+    this.receiveCounter = 0n
+    this.sendChain = Promise.resolve()
     this.socket = socket
     socket.binaryType = 'arraybuffer'
     this.setState('await-hi')
@@ -117,18 +150,22 @@ export class E2ESession {
       let diagnosing = false
       const timer = setTimeout(() => {
         fail(new Error('Desktop did not respond'))
-        socket.close()
       }, this.endpoint?.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS)
       const fail = (error: Error) => {
         clearTimeout(timer)
+        if (this.socket !== socket) return
         if (this.state === 'failed' || this.state === 'closed') {
           if (!settled) reject(error)
           settled = true
           return
         }
         settled = true
+        this.failure = error
         this.setState('failed')
         reject(error)
+        // A ready session that fails (bad frame, gap) would otherwise keep
+        // its socket open beside the tunnel's replacement session.
+        socket.close()
       }
       socket.addEventListener(
         'open',
@@ -160,8 +197,10 @@ export class E2ESession {
         },
         { once: true },
       )
-      socket.addEventListener('close', () => {
-        if (diagnosing) return
+      socket.addEventListener('close', (event) => {
+        if (diagnosing || this.socket !== socket) return
+        if (this.state === 'ready' && typeof event?.code === 'number')
+          this.closeCode = event.code
         // Closing before the responder's hi means the handshake can never finish.
         if (this.state === 'await-hi') fail(new Error('Desktop is offline'))
         else if (this.state !== 'failed') this.setState('closed')
@@ -169,6 +208,7 @@ export class E2ESession {
       socket.addEventListener('message', (event) => {
         this.receiveChain = this.receiveChain
           .then(async () => {
+            if (this.socket !== socket) return
             if (this.state === 'await-hi') {
               if (typeof event.data !== 'string')
                 throw new Error('Expected text handshake frame')
@@ -190,6 +230,7 @@ export class E2ESession {
                 initiatorNonce: nonce,
                 responderNonce,
               })
+              if (this.state !== 'await-hi' || this.socket !== socket) return
               if (
                 !constantTimeEqual(
                   fromBase64url(frame.cr),
@@ -215,12 +256,16 @@ export class E2ESession {
               resolve()
               return
             }
-            if (this.state === 'ready' && this.keys)
-              this.onFrame?.(
-                decodeInnerFrame(
-                  await openBytes(this.keys.s2c, await asBytes(event.data)),
-                ),
-              )
+            if (this.state === 'ready' && this.keys) {
+              const wire = await asBytes(event.data)
+              const counter = frameCounter(wire)
+              if (counter !== this.receiveCounter)
+                throw new FrameOrderError(this.receiveCounter, counter)
+              const plaintext = await openBytes(this.keys.s2c, wire)
+              if (this.state !== 'ready' || this.socket !== socket) return
+              this.receiveCounter++
+              this.onFrame?.(decodeInnerFrame(plaintext))
+            }
           })
           .catch(fail)
       })
@@ -232,14 +277,18 @@ export class E2ESession {
       this.outbox.push(frame)
       return this.connect()
     }
+    const { socket, keys } = this
     this.sendChain = this.sendChain.then(async () => {
-      if (!this.keys || !this.socket) throw new Error('Session unavailable')
+      if (this.state !== 'ready' || this.socket !== socket)
+        throw new Error('Session unavailable')
       const wire = await sealBytes(
-        this.keys.c2s,
+        keys.c2s,
         this.sendCounter++,
         encodeInnerFrame(frame as Record<string, unknown>, this.binary),
       )
-      this.socket.send(wire)
+      if (this.state !== 'ready' || this.socket !== socket)
+        throw new Error('Session unavailable')
+      socket.send(wire)
     })
     return this.sendChain
   }

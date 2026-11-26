@@ -28,7 +28,14 @@ import {
   type PersonalAgentResult,
 } from '../screens/personalAgent'
 import type { LiveSubagentSnapshot } from '../screens/subagentLive'
-import type { RelayTunnel, TunnelSocket } from './tunnel'
+import {
+  TunnelRequestTimeoutError,
+  TunnelSessionLostError,
+  type LinkDrop,
+  type RelayTunnel,
+  type TunnelResponse,
+  type TunnelSocket,
+} from './tunnel'
 import {
   herdrComputerIdPattern,
   parseHerdrComputers,
@@ -323,6 +330,22 @@ export function assertSafePath(path: string, method = 'GET') {
     throw new Error(`Blocked dangerous Alma path: ${clean}`)
 }
 
+/** Header the desktop (Node `cpi()` and Go `internal/idempotent`) dedupes on. */
+export const IDEMPOTENCY_KEY_HEADER = 'x-alma-idempotency-key'
+/** Uploads send their body before any frame comes back; give them longer. */
+export const UPLOAD_TIMEOUT_MS = 180_000
+
+const isIdempotentMethod = (method: string) =>
+  ['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())
+
+/**
+ * A write whose answer never came back: the desktop may or may not have run
+ * it. Only these are retried, and only with the same idempotency key.
+ */
+const lostInFlight = (error: unknown) =>
+  error instanceof TunnelSessionLostError ||
+  error instanceof TunnelRequestTimeoutError
+
 export class HerdrUploadUnsupportedError extends Error {
   constructor() {
     super('Update Alma on that computer to send files')
@@ -454,7 +477,8 @@ export class AlmaApi {
    * when set, every Herdr route goes through `/api/herdr/computers/<id>/`.
    */
   constructor(
-    public tunnel: Pick<RelayTunnel, 'fetch' | 'openWebSocket'>,
+    public tunnel: Pick<RelayTunnel, 'fetch' | 'openWebSocket'> &
+      Partial<Pick<RelayTunnel, 'waitForRecovery'>>,
     readonly herdrComputer?: string,
   ) {
     if (
@@ -497,26 +521,63 @@ export class AlmaApi {
   ): Promise<T> {
     const method = init.method ?? 'GET'
     assertSafePath(path, method)
-    const controller = init.timeoutMs ? new AbortController() : undefined
-    const timeout = controller
-      ? setTimeout(() => controller.abort(), init.timeoutMs)
-      : undefined
-    const response = await this.tunnel
-      .fetch(path, {
-        method,
-        headers:
-          init.headers ??
-          (init.body === undefined
-            ? {}
-            : { 'content-type': 'application/json' }),
-        body:
-          init.rawBody ??
-          (init.body === undefined ? undefined : JSON.stringify(init.body)),
-        ...(controller ? { signal: controller.signal } : {}),
-      })
-      .finally(() => {
-        if (timeout) clearTimeout(timeout)
-      })
+    const headers = {
+      ...(init.headers ??
+        (init.body === undefined
+          ? {}
+          : { 'content-type': 'application/json' })),
+    }
+    // One key per logical write, reused by the retry below, so the desktop
+    // runs it once even when the first answer was lost on the way back.
+    const write = !isIdempotentMethod(method)
+    if (write && !headers[IDEMPOTENCY_KEY_HEADER])
+      headers[IDEMPOTENCY_KEY_HEADER] = crypto.randomUUID()
+    const body =
+      init.rawBody ??
+      (init.body === undefined ? undefined : JSON.stringify(init.body))
+    const attempt = async () => {
+      const deadline = init.timeoutMs
+      const controller = deadline ? new AbortController() : undefined
+      const timeout =
+        controller && deadline
+          ? setTimeout(
+              () =>
+                controller.abort(
+                  new TunnelRequestTimeoutError(deadline / 1000),
+                ),
+              deadline,
+            )
+          : undefined
+      const tunnelTimeoutMs =
+        init.timeoutMs ?? (init.rawBody ? UPLOAD_TIMEOUT_MS : undefined)
+      return this.tunnel
+        .fetch(path, {
+          method,
+          headers,
+          body,
+          ...(controller ? { signal: controller.signal } : {}),
+          ...(tunnelTimeoutMs ? { timeoutMs: tunnelTimeoutMs } : {}),
+        })
+        .finally(() => {
+          if (timeout) clearTimeout(timeout)
+        })
+    }
+    let response: TunnelResponse
+    try {
+      response = await attempt()
+    } catch (error) {
+      // Reads are left to their callers' own reload paths; a write retries
+      // once, on the reconnected tunnel, under the same key.
+      if (!write || !lostInFlight(error)) throw error
+      try {
+        await this.tunnel.waitForRecovery?.()
+        response = await attempt()
+      } catch {
+        // A failed reconnect says less than the loss itself, which callers
+        // already present as offline or timed out.
+        throw error
+      }
+    }
     if (response.status < 200 || response.status >= 300) {
       const body = await response.text()
       throw new AlmaHttpError(
@@ -1578,6 +1639,16 @@ export class AlmaApi {
     })
     return socket
   }
+  /**
+   * Reports ended tunnel sessions so the desktop can show why the phone
+   * dropped (`POST /api/mobile-relay/link-drops`, desktop ≥0.4.1200).
+   */
+  reportLinkDrops(drops: LinkDrop[]) {
+    return this.request<{ ok?: boolean; logged?: number }>(
+      '/api/mobile-relay/link-drops',
+      { method: 'POST', body: { drops: drops.slice(-60) } },
+    )
+  }
   threadsSocket(onEvent: (event: RealtimeEvent) => void) {
     return new ThreadsSocket(this.openJsonSocket('/ws/threads', onEvent))
   }
@@ -1617,6 +1688,8 @@ export class ThreadsSocket {
         role: 'user',
         parts,
       },
+      // The desktop persists this ID with the row for reconnect reconciliation.
+      userMessageMetadata: { optimisticId: messageId },
       ...options,
       source: 'mobile',
     })
@@ -1660,6 +1733,7 @@ export class ThreadsSocket {
         parts,
       },
       replaceMessageId: userMessageId,
+      userMessageMetadata: { optimisticId: messageId },
       ...options,
       source: 'mobile',
     })
@@ -1682,6 +1756,7 @@ export class ThreadsSocket {
         role: 'user',
         parts,
       },
+      userMessageMetadata: { optimisticId: messageId },
       ...options,
     })
     return messageId

@@ -25,8 +25,19 @@ export type OptimisticThreadAction =
       replaceMessageId?: string
       showPendingAssistant?: boolean
     }
-  | { type: 'message_added'; row: MessageRow }
+  | {
+      type: 'message_added'
+      row: MessageRow
+      interrupted?: ReadonlySet<string>
+    }
   | { type: 'generation_error'; error: string }
+  | {
+      type: 'sends_failed'
+      messageIds: string[]
+      error: string
+      /** The same read found no turn running on the desktop. */
+      desktopIdle: boolean
+    }
   | { type: 'discard_optimistic'; messageId: string }
   | { type: 'generating_open'; threadId: string; startedAt: number }
   | {
@@ -34,7 +45,7 @@ export type OptimisticThreadAction =
       phase: { kind: 'memory' | 'skill'; message: string }
     }
   | { type: 'assistant_started' }
-  | { type: 'sync_rows'; rows: MessageRow[] }
+  | { type: 'sync_rows'; rows: MessageRow[]; interrupted?: ReadonlySet<string> }
   | { type: 'generation_finished' }
   | { type: 'desktop_idle'; now: number }
 
@@ -69,6 +80,17 @@ export function optimisticUserRow(
   }
 }
 
+/** Ids of sent messages the desktop has not stored yet. */
+export function unconfirmedSendIds(rows: MessageRow[]): string[] {
+  return rows
+    .filter(
+      (row) =>
+        row.id.startsWith('optimistic:') &&
+        row.metadata?.optimisticStatus === 'pending',
+    )
+    .map((row) => row.message.id)
+}
+
 export function retryOptimisticRow(row: MessageRow) {
   return optimisticUserRow(
     row.threadId,
@@ -78,19 +100,29 @@ export function retryOptimisticRow(row: MessageRow) {
   )
 }
 
-function sameUserMessage(left: MessageRow, right: MessageRow) {
+function sameUserMessage(
+  left: MessageRow,
+  right: MessageRow,
+  interrupted?: ReadonlySet<string>,
+) {
   if (left.message.role !== 'user' || right.message.role !== 'user')
     return false
-  if (left.message.id === right.message.id) return true
+  if (storedSendMatches(left.message.id, right)) return true
   return (
+    !interrupted?.has(left.message.id) &&
     left.metadata?.optimisticStatus === 'pending' &&
     messageText(left.message.parts) === messageText(right.message.parts)
   )
 }
 
-function upsertServerRow(rows: MessageRow[], row: MessageRow) {
+function upsertServerRow(
+  rows: MessageRow[],
+  row: MessageRow,
+  interrupted?: ReadonlySet<string>,
+) {
   const duplicate = rows.findIndex(
-    (current) => current.id === row.id || sameUserMessage(current, row),
+    (current) =>
+      current.id === row.id || sameUserMessage(current, row, interrupted),
   )
   if (duplicate < 0) return [...rows, row]
   const next = [...rows]
@@ -98,7 +130,7 @@ function upsertServerRow(rows: MessageRow[], row: MessageRow) {
   return next.filter(
     (current, index) =>
       index === duplicate ||
-      !(current.id === row.id || sameUserMessage(current, row)),
+      !(current.id === row.id || sameUserMessage(current, row, interrupted)),
   )
 }
 
@@ -115,16 +147,30 @@ function assistantHasContent(rows: MessageRow[]) {
   )
 }
 
-function syncFetchedRows(current: MessageRow[], fetched: MessageRow[]) {
-  const optimistic = current.filter((row) => row.id.startsWith('optimistic:'))
-  if (!optimistic.length) return fetched
-  return optimistic.reduce(
-    (rows, row) =>
-      rows.some((serverRow) => sameUserMessage(row, serverRow))
-        ? rows
-        : [...rows, row],
-    fetched,
+export function storedSendMatches(messageId: string, row: MessageRow) {
+  return (
+    row.message.role === 'user' &&
+    (row.message.id === messageId ||
+      row.id === messageId ||
+      row.metadata?.optimisticId === messageId)
   )
+}
+
+function syncFetchedRows(
+  current: MessageRow[],
+  fetched: MessageRow[],
+  interrupted?: ReadonlySet<string>,
+) {
+  const optimistic = current.filter((row) => row.id.startsWith('optimistic:'))
+  return optimistic.reduce((rows, row) => {
+    const id = row.message.id
+    const stored = fetched.some((serverRow) =>
+      interrupted?.has(id)
+        ? storedSendMatches(id, serverRow)
+        : sameUserMessage(row, serverRow),
+    )
+    return stored ? rows : [...rows, row]
+  }, fetched)
 }
 
 export function optimisticThreadReducer(
@@ -138,6 +184,8 @@ export function optimisticThreadReducer(
       action.parts,
       action.sentAt,
     )
+    if (action.replaceMessageId && row.metadata)
+      row.metadata.optimisticReplaceMessageId = action.replaceMessageId
     const replaceIndex = action.replaceMessageId
       ? state.rows.findIndex(
           (current) => current.id === action.replaceMessageId,
@@ -168,7 +216,7 @@ export function optimisticThreadReducer(
 
   if (action.type === 'message_added') {
     return {
-      rows: upsertServerRow(state.rows, action.row),
+      rows: upsertServerRow(state.rows, action.row, action.interrupted),
       pending:
         action.row.message.role === 'assistant' &&
         action.row.message.parts.length > 0
@@ -208,6 +256,28 @@ export function optimisticThreadReducer(
     }
   }
 
+  // Specific sends were never stored on the desktop (see PendingSends);
+  // other pending rows and the reply in progress are left alone.
+  if (action.type === 'sends_failed') {
+    const failed = new Set(action.messageIds)
+    const rows = state.rows.map((row) =>
+      row.metadata?.optimisticStatus === 'pending' && failed.has(row.message.id)
+        ? {
+            ...row,
+            metadata: {
+              ...row.metadata,
+              optimisticStatus: 'failed' satisfies OptimisticStatus,
+              optimisticError: action.error,
+            },
+          }
+        : row,
+    )
+    // With nothing left on its way and no turn running, the Thinking
+    // placeholder for the lost send would never clear.
+    const waiting = action.desktopIdle && !unconfirmedSendIds(rows).length
+    return { rows, pending: waiting ? undefined : state.pending }
+  }
+
   if (action.type === 'generating_open') {
     if (assistantHasContent(state.rows) || state.pending) return state
     return {
@@ -221,7 +291,7 @@ export function optimisticThreadReducer(
   }
 
   if (action.type === 'sync_rows') {
-    const rows = syncFetchedRows(state.rows, action.rows)
+    const rows = syncFetchedRows(state.rows, action.rows, action.interrupted)
     return {
       rows,
       pending: assistantHasContent(rows) ? undefined : state.pending,

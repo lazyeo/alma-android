@@ -4,6 +4,7 @@ import type {
   ActiveTransport,
   DesktopStatus,
   ManagedTunnel,
+  LinkDrop,
   PairingStore,
   StoredPairing,
   TransportLatency,
@@ -18,6 +19,7 @@ export interface ConnectionValue {
   transport: ActiveTransport
   latency: TransportLatency
   error?: string
+  lastDrop?: LinkDrop
 }
 
 export interface DesktopSummary {

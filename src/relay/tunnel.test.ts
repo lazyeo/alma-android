@@ -1,7 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { RelayTunnel, type TunnelSession } from './tunnel'
+import {
+  RelayTunnel,
+  REQUEST_WATCHDOG_MS,
+  SESSION_PROBE_MS,
+  TunnelRequestTimeoutError,
+  type TunnelSession,
+} from './tunnel'
+import { AlmaApi } from './almaApi'
 import type { TransportLatency } from './latency'
-import type { RelayWebSocket, SessionState } from './e2eSession'
+import {
+  FrameOrderError,
+  type RelayWebSocket,
+  type SessionState,
+} from './e2eSession'
 
 afterEach(() => vi.useRealTimers())
 
@@ -23,6 +34,7 @@ function pendingSocket(): RelayWebSocket {
 
 class FakeSession implements TunnelSession {
   state: SessionState = 'init'
+  failure?: Error
   onFrame?: (frame: any) => void
   onState?: (state: SessionState) => void
   sent: any[] = []
@@ -404,5 +416,113 @@ describe('RelayTunnel sockets', () => {
     // Only the tunnel's backoff timer may reconnect, never the dead session.
     expect(factory).toHaveBeenCalledTimes(1)
     tunnel.close()
+  })
+  it('times out after the resume window and replays a write once under the same key', async () => {
+    vi.useFakeTimers()
+    const keys: string[] = []
+    let executions = 0
+    let connections = 0
+    const tunnel = new RelayTunnel(pairing, undefined, {
+      isNative: () => false,
+      createRelaySession: () => {
+        const attempt = ++connections
+        return new FakeSession(
+          (frame, session) => {
+            if (frame.t !== 'hreq' || frame.path === '/__alma_lan__') return
+            const key = frame.headers['x-alma-idempotency-key']
+            expect(key).toMatch(/^[0-9a-f-]{36}$/)
+            if (!keys.includes(key)) {
+              executions++
+              keys.push(key)
+              return
+            }
+            keys.push(key)
+            session.emit({
+              t: 'hres',
+              id: frame.id,
+              status: 204,
+              headers: { 'x-alma-idempotent-replay': '1' },
+            })
+            session.emit({ t: 'hend', id: frame.id })
+          },
+          async () => {
+            if (attempt === 2) throw new Error('Desktop still offline')
+          },
+        )
+      },
+    })
+    try {
+      await tunnel.connect()
+      const api = new AlmaApi(tunnel)
+      const write = api.deleteThread('test')
+      const completed = expect(write).resolves.toBeUndefined()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(keys).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(
+        REQUEST_WATCHDOG_MS + SESSION_PROBE_MS + 749 - 30_000,
+      )
+      expect(keys).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(2_000)
+      await completed
+      expect(connections).toBe(3)
+      expect(keys).toEqual([expect.any(String), keys[0]])
+      expect(executions).toBe(1)
+    } finally {
+      tunnel.close()
+    }
+  })
+
+  it('returns an explicit timeout for an unanswered GET', async () => {
+    vi.useFakeTimers()
+    const session = new FakeSession()
+    const tunnel = new RelayTunnel(pairing, undefined, {
+      isNative: () => false,
+      createRelaySession: () => session,
+    })
+    try {
+      const request = tunnel.fetch('/api/threads')
+      const timedOut = expect(request).rejects.toBeInstanceOf(
+        TunnelRequestTimeoutError,
+      )
+      await vi.advanceTimersByTimeAsync(REQUEST_WATCHDOG_MS)
+      await timedOut
+      expect(session.sent).toContainEqual({
+        t: 'hcancel',
+        id: session.sent[0].id,
+      })
+    } finally {
+      tunnel.close()
+    }
+  })
+  it('keeps the protocol failure reason for the link-drop report', async () => {
+    const session = new FakeSession()
+    let now = 1_000
+    const tunnel = new RelayTunnel(pairing, undefined, {
+      isNative: () => false,
+      createRelaySession: () => session,
+      clock: () => now,
+      network: () => 'wifi',
+    })
+    try {
+      await tunnel.connect()
+      now = 4_000
+      session.failure = new FrameOrderError(2n, 3n)
+      session.drop()
+      expect(tunnel.connectionState).toBe('reconnecting')
+      const dropped = tunnel.drainLinkDrops()
+      expect(dropped).toEqual([
+        {
+          cause: 'frame-gap',
+          at: new Date(now).toISOString(),
+          route: 'relay',
+          lived: 3,
+          network: 'wifi',
+          detail: 'E2E frame out of order (expected #2, got #3)',
+        },
+      ])
+      expect(tunnel.drainLinkDrops()).toEqual([])
+    } finally {
+      tunnel.close()
+    }
   })
 })

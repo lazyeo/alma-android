@@ -745,16 +745,22 @@ describe('Alma API safety', () => {
 
     expect(fetch).toHaveBeenNthCalledWith(1, '/api/attachments/image', {
       method: 'POST',
-      headers: { 'content-type': 'image/png' },
+      headers: {
+        'content-type': 'image/png',
+        'x-alma-idempotency-key': expect.any(String),
+      },
       body: bytes,
+      timeoutMs: 180_000,
     })
     expect(fetch).toHaveBeenNthCalledWith(2, '/api/attachments/file', {
       method: 'POST',
       headers: {
         'content-type': 'text/plain',
         'x-alma-filename': encodeURIComponent('hello world.txt'),
+        'x-alma-idempotency-key': expect.any(String),
       },
       body: bytes,
+      timeoutMs: 180_000,
     })
   })
 
@@ -775,8 +781,12 @@ describe('Alma API safety', () => {
       '/api/herdr/upload?name=report+final.pdf',
       expect.objectContaining({
         method: 'POST',
-        headers: { 'content-type': 'application/pdf' },
+        headers: {
+          'content-type': 'application/pdf',
+          'x-alma-idempotency-key': expect.any(String),
+        },
         body: bytes,
+        timeoutMs: 180_000,
       }),
     )
   })

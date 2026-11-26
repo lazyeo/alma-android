@@ -54,6 +54,7 @@ async function fakeLanProtocolServer(
   let offeredBinary = false
   let verified = false
   const received: unknown[] = []
+  let counter = 0n
   vi.mocked(controlled.socket.send).mockImplementation((wire) => {
     if (typeof wire !== 'string') {
       if (!c2s) return
@@ -97,10 +98,14 @@ async function fakeLanProtocolServer(
     verified: () => verified,
     offeredBinary: () => offeredBinary,
     received,
-    send: async (frame: Record<string, unknown>, binary: boolean) => {
+    send: async (
+      frame: Record<string, unknown>,
+      binary: boolean,
+      sequence = counter++,
+    ) => {
       if (!s2c) throw new Error('Server is not ready')
       controlled.emit('message', {
-        data: await sealBytes(s2c, 0n, encodeInnerFrame(frame, binary)),
+        data: await sealBytes(s2c, sequence, encodeInnerFrame(frame, binary)),
       })
     },
   }
@@ -229,6 +234,7 @@ describe('E2ESession endpoints', () => {
       { binaryFrames: false },
     )
     const received: unknown[] = []
+    let counter = 0n
     session.onFrame = (frame) => received.push(frame)
 
     const connecting = session.connect()
@@ -274,5 +280,22 @@ describe('E2ESession endpoints', () => {
       t: 'hi',
     })
     session.close()
+  })
+  it('closes a ready session as soon as an encrypted frame skips a sequence number', async () => {
+    const controlled = controlledSocket()
+    const server = await fakeLanProtocolServer(controlled)
+    const session = new E2ESession(pairing, () => controlled.socket)
+    const received = vi.fn()
+    session.onFrame = received
+    const connecting = session.connect()
+    await vi.waitFor(() => expect(session.state).toBe('await-hi'))
+    controlled.emit('open')
+    await connecting
+    await server.send({ t: 'hres' }, false)
+    await server.send({ t: 'hend' }, false, 2n)
+    await vi.waitFor(() => expect(session.state).toBe('failed'))
+    expect(session.failure?.message).toContain('expected #1, got #2')
+    expect(received.mock.calls).toEqual([[{ t: 'hres' }]])
+    expect(controlled.socket.close).toHaveBeenCalledOnce()
   })
 })

@@ -7,6 +7,7 @@ export const connection = {
     offline: 'Offline',
     error: 'Connection error',
   },
+  lastDrop: 'Last connection drop',
   currentDesktop: 'Current desktop',
   transport: {
     lan: 'Connected over local network',

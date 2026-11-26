@@ -10,6 +10,7 @@ export const connection: CatalogShape<typeof source> = {
     offline: '离线',
     error: '连接错误',
   },
+  lastDrop: '最近一次断线',
   currentDesktop: '当前桌面端',
   transport: {
     lan: '已通过局域网连接',

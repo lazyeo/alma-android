@@ -65,6 +65,8 @@ import {
   optimisticThreadReducer,
   pendingStatusText,
   phaseFromProgressEvent,
+  unconfirmedSendIds,
+  storedSendMatches,
   type PendingAssistant,
 } from './optimisticThread'
 import { reasoningLive } from './streamingPresentation'
@@ -804,6 +806,7 @@ function ThreadView({
   // and keeps the latest message in view instead of sliding under it.
   useLatestInView(parentRef, !missingThread)
   const socketRef = useRef<ThreadsSocket>()
+  const interruptedSends = useRef(new Set<string>())
   const resyncTimer = useRef<ReturnType<typeof setTimeout>>()
   const lastResyncAt = useRef(0)
   const queueSending = useRef(false)
@@ -925,9 +928,17 @@ function ThreadView({
         // GET /api/threads/:id already embeds the full message rows, so one
         // round trip through the relay is enough for large threads.
         const thread = await api.getThread(threadId)
+        const interrupted = socketReady.current
+          ? interruptedSends.current
+          : undefined
         const rows = Array.isArray(thread.messages)
           ? thread.messages
           : await api.getMessages(threadId)
+        const persisted = interrupted?.size
+          ? Array.isArray(thread.messages)
+            ? await api.getMessages(threadId)
+            : rows
+          : undefined
         // A newer snapshot already landed (or the thread changed): this one
         // is older state and must not overwrite it.
         if (!ticket.commit()) return
@@ -957,13 +968,46 @@ function ThreadView({
           true,
           knownAtRequest,
         )
+        const recoveredIds =
+          persisted && interrupted
+            ? new Set(
+                [...interrupted].filter((id) =>
+                  persisted.some((row) => storedSendMatches(id, row)),
+                ),
+              )
+            : undefined
         const fetched = optimisticThreadReducer(
-          { rows: rowsRef.current, pending: pendingAssistantRef.current },
-          { type: 'sync_rows', rows: fetchedRows },
+          {
+            rows:
+              recoveredIds && interruptedSends.current === interrupted
+                ? rowsRef.current.filter(
+                    (row) =>
+                      !row.id.startsWith('optimistic:') ||
+                      !recoveredIds.has(row.message.id),
+                  )
+                : rowsRef.current,
+            pending: pendingAssistantRef.current,
+          },
+          {
+            type: 'sync_rows',
+            rows: fetchedRows,
+            interrupted: interruptedSends.current,
+          },
         )
+        const recovered =
+          interrupted?.size && interruptedSends.current === interrupted
+            ? optimisticThreadReducer(fetched, {
+                type: 'sends_failed',
+                messageIds: [...interrupted],
+                error: t('thread.errors.sendLost'),
+                desktopIdle: !thread.isGenerating,
+              })
+            : fetched
+        if (interrupted && interruptedSends.current === interrupted)
+          interruptedSends.current = new Set()
         const synced = thread.isGenerating
-          ? fetched
-          : optimisticThreadReducer(fetched, {
+          ? recovered
+          : optimisticThreadReducer(recovered, {
               type: 'desktop_idle',
               now: requestedAt,
             })
@@ -1130,6 +1174,7 @@ function ThreadView({
 
   useEffect(() => {
     const cached = threadCache.getThread(pairing.id, threadId)
+    interruptedSends.current = new Set(unconfirmedSendIds(cached?.rows ?? []))
     accumulatorRef.current = new DeltaAccumulator()
     subagentRunsRef.current = new SubagentRuns()
     setLiveSubagents([])
@@ -1311,7 +1356,11 @@ function ThreadView({
         void loadCrew()
       }
       if (event.type === 'message_added') {
-        applyOptimistic({ type: 'message_added', row: data })
+        applyOptimistic({
+          type: 'message_added',
+          row: data,
+          interrupted: interruptedSends.current,
+        })
       }
       if (event.type === 'message_updated') {
         commitRows(accumulatorRef.current.sync(rowsRef.current, [data], false))
@@ -1359,14 +1408,20 @@ function ThreadView({
         // The relay is up now: fetch the composer's options again if the
         // first read came back without models.
         if (!modelsLoaded.current) void loadOptionsRef.current()
-        if (!reconnected) return
+        if (!reconnected && !interruptedSends.current.size) return
         // `/ws/threads` does not replay missed events. A pending foreground
         // reload runs from the socketIsReady flip, so don't load twice.
         if (!foregroundReloadPending.current) void load('socket-reopened')
         void loadLiveSubagents()
         void loadContextUsageRef.current()
       },
-      onLost: release,
+      onLost: (socket) => {
+        if (socketRef.current === socket)
+          interruptedSends.current = new Set(
+            unconfirmedSendIds(rowsRef.current),
+          )
+        release(socket)
+      },
       // A half-open socket mid-turn would leave the reply frozen until the
       // user re-enters; reopen it and read the thread over HTTP meanwhile.
       silence: {
@@ -1386,6 +1441,8 @@ function ThreadView({
       clearTimeout(resyncTimer.current)
       resyncTimer.current = undefined
       cancelSettleLoad?.()
+      if (!linkOnlineRef.current && socketReady.current)
+        interruptedSends.current = new Set(unconfirmedSendIds(rowsRef.current))
       resync.stop()
       for (const socket of [...owned]) release(socket)
     }
@@ -2457,21 +2514,33 @@ function ThreadView({
       const socket = socketRef.current
       if (!socket) return
       const sentAt = Date.now()
+      const target = row.metadata?.optimisticReplaceMessageId
+      const replaceMessageId = typeof target === 'string' ? target : undefined
       applyOptimistic({
         type: 'sent',
         threadId,
         messageId: row.message.id,
         parts: row.message.parts,
         sentAt,
+        replaceMessageId,
       })
       scrollToBottom()
       try {
-        socket.generateResponse(
-          threadId,
-          row.message.parts,
-          generationOptions,
-          row.message.id,
-        )
+        if (replaceMessageId)
+          socket.replaceMessage(
+            threadId,
+            replaceMessageId,
+            row.message.parts,
+            generationOptions,
+            row.message.id,
+          )
+        else
+          socket.generateResponse(
+            threadId,
+            row.message.parts,
+            generationOptions,
+            row.message.id,
+          )
         startGenerating()
       } catch (retryError) {
         applyOptimistic({

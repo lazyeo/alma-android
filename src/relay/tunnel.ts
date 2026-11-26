@@ -4,6 +4,7 @@ import { nativeLanWebSocketFactory } from './nativeLanSocket'
 import { LatencyTracker, type TransportLatency } from './latency'
 import {
   E2ESession,
+  FrameOrderError,
   type PairingConfig,
   type SessionState,
   type WebSocketFactory,
@@ -14,6 +15,8 @@ export type ConnectionState =
 export type ActiveTransport = 'relay' | 'direct'
 export interface TunnelSession {
   state: SessionState
+  failure?: Error
+  closeCode?: number
   onFrame?: (frame: any) => void
   onState?: (state: SessionState) => void
   connect(): Promise<void>
@@ -36,6 +39,50 @@ interface RelayTunnelDependencies {
   isVisible?: () => boolean
   now?: () => number
   sampledAt?: () => number
+  /** Wall clock for link-drop timestamps. */
+  clock?: () => number
+  /** Network label for link drops (e.g. `wifi 4g`); undefined when unknown. */
+  network?: () => string | undefined
+}
+
+/**
+ * One ended tunnel session, in the shape `POST /api/mobile-relay/link-drops`
+ * takes (desktop 0.4.1200 server.mjs): cause ≤40, at ≤40, route, lived in
+ * seconds, network ≤120, detail ≤300.
+ */
+export interface LinkDrop {
+  cause: string
+  at: string
+  route: ActiveTransport
+  lived?: number
+  network?: string
+  detail?: string
+}
+/** The desktop reads at most the last 60 drops of a report. */
+export const LINK_DROP_LIMIT = 60
+
+/**
+ * A request may go this long without a frame before it is given up. It is
+ * longer than relay 1.5's 30 s resume window, inside which a desktop that
+ * reconnects still answers.
+ */
+export const REQUEST_WATCHDOG_MS = 45_000
+/** How long the session probe after a watchdog timeout may take. */
+export const SESSION_PROBE_MS = 10_000
+/** Margin past a caller's own timeout, so the caller's abort wins. */
+const CALLER_TIMEOUT_MARGIN_MS = 5_000
+const RECOVERY_TIMEOUT_MS = 45_000
+
+const defaultNetwork = () => {
+  const connection = (
+    globalThis.navigator as
+      | (Navigator & { connection?: { type?: string; effectiveType?: string } })
+      | undefined
+  )?.connection
+  const label = [connection?.type, connection?.effectiveType]
+    .filter((part): part is string => typeof part === 'string' && !!part)
+    .join(' ')
+  return label || undefined
 }
 export interface TunnelResponse {
   status: number
@@ -53,6 +100,8 @@ export interface TunnelSocket {
 }
 interface PendingHttp {
   session?: TunnelSession
+  watchdog?: ReturnType<typeof setTimeout>
+  removeAbortListener?: () => void
   sentAt?: number
   latencySampled?: boolean
   status?: number
@@ -89,6 +138,29 @@ export class TunnelSessionLostError extends Error {
   override name = 'TunnelSessionLostError'
 }
 
+/**
+ * A request went `REQUEST_WATCHDOG_MS` (or its caller's timeout) without a
+ * frame. The session may still be fine (a slow route); a probe decides.
+ */
+export class TunnelRequestTimeoutError extends Error {
+  override name = 'TunnelRequestTimeoutError'
+  constructor(seconds: number) {
+    super(`Request timed out: the desktop did not answer within ${seconds} s`)
+  }
+}
+
+interface TunnelFetchInit {
+  method?: string
+  headers?: Record<string, string>
+  body?: string | Uint8Array
+  signal?: AbortSignal
+  /**
+   * The caller's own deadline; the watchdog then waits a little longer
+   * instead of `REQUEST_WATCHDOG_MS`, so long routes are not cut short.
+   */
+  timeoutMs?: number
+}
+
 export class RelayTunnel {
   connectionState: ConnectionState = 'offline'
   onConnectionState?: (state: ConnectionState) => void
@@ -107,6 +179,14 @@ export class RelayTunnel {
   private removeNetworkListeners: Array<() => void> = []
   private latencyTracker = new LatencyTracker()
   private closed = false
+  private recoveryListeners = new Set<() => void>()
+  private linkDrops: LinkDrop[] = []
+  private readyAt = new WeakMap<TunnelSession, number>()
+  /** Sessions this tunnel ended on purpose: replaced, not dropped. */
+  private retiring = new WeakSet<TunnelSession>()
+  /** Cause set by the tunnel itself before it ends a session. */
+  private dropCause = new WeakMap<TunnelSession, LinkDrop['cause']>()
+  private probes = new WeakMap<TunnelSession, Promise<void>>()
 
   constructor(
     private pairing: PairingConfig,
@@ -154,6 +234,36 @@ export class RelayTunnel {
   private setConnectionState(state: ConnectionState) {
     this.connectionState = state
     this.onConnectionState?.(state)
+    if (state === 'connected') this.notifyRecoveryListeners()
+  }
+
+  private notifyRecoveryListeners() {
+    for (const listener of this.recoveryListeners) listener()
+  }
+
+  /** A failed reconnect handshake does not consume a write's one retry. */
+  async waitForRecovery() {
+    const previous = this.activeSession()
+    if (previous) await this.probes.get(previous)
+    if (this.closed) throw new TunnelSessionLostError('Tunnel is closed')
+    if (this.activeSession()?.state === 'ready') return
+    await new Promise<void>((resolve, reject) => {
+      const finish = (error?: Error) => {
+        clearTimeout(timer)
+        this.recoveryListeners.delete(check)
+        if (error) reject(error)
+        else resolve()
+      }
+      const check = () => {
+        if (this.closed) finish(new TunnelSessionLostError('Tunnel is closed'))
+        else if (this.activeSession()?.state === 'ready') finish()
+      }
+      const timer = setTimeout(
+        () => finish(new TunnelRequestTimeoutError(RECOVERY_TIMEOUT_MS / 1000)),
+        RECOVERY_TIMEOUT_MS,
+      )
+      this.recoveryListeners.add(check)
+    })
   }
 
   private connecting?: Promise<void>
@@ -185,11 +295,13 @@ export class RelayTunnel {
       // A superseded session must not drive the current one's lifecycle.
       if (this.relaySession !== session) return
       if (state === 'ready') {
+        this.readyAt.set(session, this.clock())
         this.reconnectAttempt = 0
         this.setConnectionState('connected')
         void this.probeLan()
       }
       if ((state === 'closed' || state === 'failed') && !this.closed) {
+        this.recordDrop(session, 'relay')
         this.scheduleReconnect()
         // The next session never answers this one's ids; settle them now so
         // callers retry instead of hanging, as a lost direct session does.
@@ -294,6 +406,7 @@ export class RelayTunnel {
           this.directSession === winner &&
           (state === 'closed' || state === 'failed')
         ) {
+          if (!this.closed) this.recordDrop(winner, 'direct')
           this.directSession = undefined
           this.failSessionOperations(
             winner,
@@ -302,7 +415,11 @@ export class RelayTunnel {
           this.setActiveTransport('relay')
         }
       }
-      this.directSession?.close()
+      if (this.directSession) {
+        this.retiring.add(this.directSession)
+        this.directSession.close()
+      }
+      this.readyAt.set(winner, this.clock())
       this.directSession = winner
       this.setActiveTransport('direct')
     } catch {
@@ -310,10 +427,91 @@ export class RelayTunnel {
     }
   }
 
+  private clock() {
+    return (this.dependencies.clock ?? Date.now)()
+  }
+
+  /** Logs the end of a session that was up; handshake failures are not drops. */
+  private recordDrop(session: TunnelSession, route: ActiveTransport) {
+    const readyAt = this.readyAt.get(session)
+    if (readyAt === undefined || this.retiring.has(session)) return
+    this.readyAt.delete(session)
+    const failure = session.failure
+    const cause =
+      this.dropCause.get(session) ??
+      (failure instanceof FrameOrderError
+        ? 'frame-gap'
+        : failure
+          ? failure.message.slice(0, 40)
+          : 'closed')
+    const detail =
+      failure?.message ??
+      (session.closeCode !== undefined
+        ? `socket closed (code ${session.closeCode})`
+        : undefined)
+    const network = (this.dependencies.network ?? defaultNetwork)()
+    const now = this.clock()
+    this.linkDrops.push({
+      cause,
+      at: new Date(now).toISOString(),
+      route,
+      lived: Math.max(0, Math.round((now - readyAt) / 1000)),
+      ...(network ? { network: network.slice(0, 120) } : {}),
+      ...(detail && detail !== cause ? { detail: detail.slice(0, 300) } : {}),
+    })
+    if (this.linkDrops.length > LINK_DROP_LIMIT)
+      this.linkDrops.splice(0, this.linkDrops.length - LINK_DROP_LIMIT)
+  }
+
+  get lastLinkDrop() {
+    return this.linkDrops.at(-1)
+  }
+
+  /** Hands over the drops logged so far, for reporting to the desktop. */
+  drainLinkDrops(): LinkDrop[] {
+    return this.linkDrops.splice(0)
+  }
+
+  /** Puts back drops whose report failed, ahead of newer ones. */
+  restoreLinkDrops(drops: LinkDrop[]) {
+    this.linkDrops = [...drops, ...this.linkDrops].slice(-LINK_DROP_LIMIT)
+  }
+
+  private takeHttp(id: string) {
+    const pending = this.http.get(id)
+    if (!pending) return undefined
+    this.http.delete(id)
+    clearTimeout(pending.watchdog)
+    pending.removeAbortListener?.()
+    return pending
+  }
+
+  /**
+   * After a request timed out, ask the same session for the cheapest route.
+   * No answer either means frames are being lost (relay resume can drop them
+   * without closing anything), so the session ends and the tunnel reconnects.
+   */
+  private probeSession(session: TunnelSession) {
+    if (this.probes.has(session) || session.state !== 'ready') return
+    const probe = this.fetchWithSession(session, '/__alma_lan__', {
+      watchdogMs: SESSION_PROBE_MS,
+      probe: true,
+    })
+      .then(() => undefined)
+      .catch((error) => {
+        if (!(error instanceof TunnelRequestTimeoutError) || this.closed) return
+        if (session.state !== 'ready') return
+        this.dropCause.set(session, 'watchdog')
+        session.close()
+      })
+      .finally(() => this.probes.delete(session))
+    this.probes.set(session, probe)
+  }
+
   private failSessionOperations(session: TunnelSession, error: Error) {
     for (const [id, pending] of this.http)
       if (pending.session === session) {
-        this.http.delete(id)
+        this.takeHttp(id)
         pending.reject(error)
       }
     for (const [id, pending] of this.sockets)
@@ -351,11 +549,11 @@ export class RelayTunnel {
       }
       if (frame.t === 'hchunk') pending.chunks.push(frame.b)
       if (frame.t === 'herr') {
-        this.http.delete(frame.id)
+        this.takeHttp(frame.id)
         pending.reject(new Error(frame.message || 'Tunnel request failed'))
       }
       if (frame.t === 'hend') {
-        this.http.delete(frame.id)
+        this.takeHttp(frame.id)
         const body = join(pending.chunks)
         const text = new TextDecoder().decode(body)
         pending.resolve({
@@ -386,36 +584,56 @@ export class RelayTunnel {
 
   async fetch(
     path: string,
-    init: {
-      method?: string
-      headers?: Record<string, string>
-      body?: string | Uint8Array
-      signal?: AbortSignal
-    } = {},
+    init: TunnelFetchInit = {},
   ): Promise<TunnelResponse> {
+    if (this.closed) throw new TunnelSessionLostError('Tunnel is closed')
+    const previous = this.activeSession()
+    if (previous) await this.probes.get(previous)
     await this.connect()
-    return this.fetchWithSession(this.activeSession(), path, init)
+    const { timeoutMs, ...rest } = init
+    return this.fetchWithSession(this.activeSession(), path, {
+      ...rest,
+      watchdogMs:
+        timeoutMs === undefined
+          ? REQUEST_WATCHDOG_MS
+          : timeoutMs + CALLER_TIMEOUT_MARGIN_MS,
+    })
   }
 
   private fetchWithSession(
     session: TunnelSession | undefined,
     path: string,
-    init: {
-      method?: string
-      headers?: Record<string, string>
-      body?: string | Uint8Array
-      signal?: AbortSignal
+    init: Omit<TunnelFetchInit, 'timeoutMs'> & {
+      watchdogMs?: number
+      /** A session probe: its own timeout must not start another probe. */
+      probe?: boolean
     } = {},
   ): Promise<TunnelResponse> {
+    if (init.signal?.aborted) return Promise.reject(init.signal.reason)
+    if (!session || session.state !== 'ready')
+      return Promise.reject(
+        new TunnelSessionLostError('Tunnel session unavailable'),
+      )
     const id = randomId()
+    const watchdogMs = init.watchdogMs ?? REQUEST_WATCHDOG_MS
     return new Promise<TunnelResponse>((resolve, reject) => {
       const pending: PendingHttp = { session, chunks: [], resolve, reject }
       this.http.set(id, pending)
       const onAbort = () => {
-        session?.send({ t: 'hcancel', id })
-        this.http.delete(id)
-        reject(new DOMException('Aborted', 'AbortError'))
+        if (!this.takeHttp(id)) return
+        if (session.state === 'ready')
+          void session.send({ t: 'hcancel', id }).catch(() => undefined)
+        reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError'))
       }
+      pending.watchdog = setTimeout(() => {
+        if (!this.takeHttp(id)) return
+        if (session.state === 'ready')
+          void session.send({ t: 'hcancel', id }).catch(() => undefined)
+        reject(new TunnelRequestTimeoutError(Math.round(watchdogMs / 1000)))
+        if (!init.probe) this.probeSession(session)
+      }, watchdogMs)
+      pending.removeAbortListener = () =>
+        init.signal?.removeEventListener('abort', onAbort)
       init.signal?.addEventListener('abort', onAbort, { once: true })
       const body =
         typeof init.body === 'string'
@@ -433,7 +651,10 @@ export class RelayTunnel {
           headers: init.headers ?? {},
           ...(body ? { b: body } : {}),
         })
-        .catch(reject)
+        .catch((error) => {
+          this.takeHttp(id)
+          reject(error)
+        })
     })
   }
 
@@ -493,6 +714,11 @@ export class RelayTunnel {
 
   close() {
     this.closed = true
+    this.notifyRecoveryListeners()
+    for (const [id, pending] of this.http) {
+      this.takeHttp(id)
+      pending.reject(new TunnelSessionLostError('Tunnel is closed'))
+    }
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
     if (this.reprobeTimer)
       (this.dependencies.clearReprobeInterval ?? clearInterval)(

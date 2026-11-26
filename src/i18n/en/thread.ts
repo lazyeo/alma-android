@@ -79,6 +79,7 @@ export const thread = {
     stop: 'Could not stop',
     steer: "Couldn't steer; message kept in queue",
     send: 'Could not send',
+    sendLost: 'Not delivered: the connection dropped. Tap to send again',
     recipe: 'Could not update recipe suggestion',
     retry: 'Could not retry',
     switchVersion: 'Could not switch message version',

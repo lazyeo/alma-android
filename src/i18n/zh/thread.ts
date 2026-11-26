@@ -79,6 +79,7 @@ export const thread: CatalogShape<typeof source> = {
     stop: '无法停止',
     steer: '插话失败，消息已保留在队列中',
     send: '无法发送',
+    sendLost: '连接中断，消息没有送达。点按重新发送',
     recipe: '无法更新可复用任务建议',
     retry: '无法重试',
     switchVersion: '无法切换消息版本',

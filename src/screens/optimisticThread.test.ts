@@ -21,6 +21,48 @@ const serverRow = (
   timestamp: 200,
 })
 
+it('reconciles interrupted sends by stored identity even when messages have identical text', () => {
+  const parts = [{ type: 'text', text: 'Same text' }]
+  const first = optimisticThreadReducer(createOptimisticThreadState([]), {
+    type: 'sent',
+    threadId: 't',
+    messageId: 'stored',
+    parts,
+    sentAt: 10,
+  })
+  const second = optimisticThreadReducer(first, {
+    type: 'sent',
+    threadId: 't',
+    messageId: 'missing',
+    parts,
+    sentAt: 11,
+  })
+  const row: MessageRow = {
+    id: 'row',
+    threadId: 't',
+    message: { id: 'server-id', role: 'user', parts },
+    metadata: { optimisticId: 'stored' },
+  }
+  const interrupted = new Set(['stored', 'missing'])
+  const synced = optimisticThreadReducer(second, {
+    type: 'sync_rows',
+    rows: [row],
+    interrupted,
+  })
+  const recovered = optimisticThreadReducer(synced, {
+    type: 'sends_failed',
+    messageIds: [...interrupted],
+    error: 'Connection lost',
+    desktopIdle: true,
+  })
+  expect(recovered.rows.map((item) => item.id)).toEqual([
+    'row',
+    'optimistic:missing',
+  ])
+  expect(recovered.rows[1].metadata?.optimisticStatus).toBe('failed')
+  expect(recovered.pending).toBeUndefined()
+})
+
 describe('optimistic thread state', () => {
   it('discards an optimistic first-send row after queue fallback succeeds', () => {
     const sent = optimisticThreadReducer(createOptimisticThreadState([]), {

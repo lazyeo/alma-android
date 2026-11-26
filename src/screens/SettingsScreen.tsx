@@ -914,6 +914,15 @@ export function SettingsScreen() {
               <small>{selectedDesktop.connection.error}</small>
             </p>
           ) : null}
+          {selectedDesktop.connection?.lastDrop ? (
+            <p className="desktop-detail-error">
+              <strong>{t('connection.lastDrop')}</strong>
+              <small>
+                {selectedDesktop.connection.lastDrop.detail ??
+                  selectedDesktop.connection.lastDrop.cause}
+              </small>
+            </p>
+          ) : null}
           <div className="sheet-list desktop-detail-actions">
             <button
               className="sheet-row"

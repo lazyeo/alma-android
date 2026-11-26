@@ -1,8 +1,9 @@
-import { AlmaApi } from './almaApi'
+import { AlmaApi, isUnsupportedEndpoint } from './almaApi'
 import {
   RelayTunnel,
   type ActiveTransport,
   type ConnectionState,
+  type LinkDrop,
 } from './tunnel'
 import type { StoredPairing } from './storage'
 import type { TransportLatency } from './latency'
@@ -20,6 +21,10 @@ export interface ManagedTunnel {
   close(): void
   fetch: RelayTunnel['fetch']
   openWebSocket: RelayTunnel['openWebSocket']
+  waitForRecovery?: RelayTunnel['waitForRecovery']
+  readonly lastLinkDrop?: LinkDrop
+  drainLinkDrops?(): LinkDrop[]
+  restoreLinkDrops?(drops: LinkDrop[]): void
 }
 
 export interface DesktopConnection {
@@ -30,6 +35,7 @@ export interface DesktopConnection {
   transport: ActiveTransport
   latency: TransportLatency
   error?: string
+  lastDrop?: LinkDrop
 }
 
 function desktopStatus(state: ConnectionState): DesktopStatus {
@@ -90,11 +96,16 @@ export class DesktopConnectionManager {
       tunnel.onConnectionState = (state) => {
         connection.status = desktopStatus(state)
         if (connection.status !== 'offline') connection.error = undefined
+        connection.lastDrop = tunnel.lastLinkDrop ?? connection.lastDrop
         this.emit()
+        if (state === 'connected') void this.reportLinkDrops(connection)
       }
       tunnel.onActiveTransport = (transport) => {
         connection.transport = transport
+        connection.lastDrop = tunnel.lastLinkDrop ?? connection.lastDrop
         this.emit()
+        if (transport === 'relay' && connection.status === 'online')
+          void this.reportLinkDrops(connection)
       }
       tunnel.onLatency = (latency) => {
         connection.latency = latency
@@ -123,6 +134,25 @@ export class DesktopConnectionManager {
       this.emit()
     }
   }
+
+  /**
+   * Sends the sessions that ended since the last report, once the tunnel is
+   * back. A desktop without the route (404) never gets them; any other
+   * failure keeps them for the next reconnect.
+   */
+  private async reportLinkDrops(connection: DesktopConnection) {
+    const drops = connection.tunnel.drainLinkDrops?.() ?? []
+    if (!drops.length) return
+    if (this.linkDropsUnsupported.has(connection)) return
+    try {
+      await connection.api.reportLinkDrops(drops)
+    } catch (error) {
+      if (isUnsupportedEndpoint(error))
+        this.linkDropsUnsupported.add(connection)
+      else connection.tunnel.restoreLinkDrops?.(drops)
+    }
+  }
+  private linkDropsUnsupported = new WeakSet<DesktopConnection>()
 
   get(id: string) {
     return this.connections.get(id)

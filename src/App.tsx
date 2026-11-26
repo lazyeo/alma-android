@@ -340,6 +340,7 @@ export default function App({ fixture }: { fixture?: AppFixture } = {}) {
               fixture?.transportByDesktop?.[pairing.id] ?? connection.transport,
             latency:
               fixture?.latencyByDesktop?.[pairing.id] ?? connection.latency,
+            lastDrop: connection.lastDrop,
             error:
               fixture?.statusByDesktop?.[pairing.id] === 'offline'
                 ? 'Desktop is offline'
