@@ -22,6 +22,7 @@ import {
 import type { WorkspaceSwitcherItem } from './agentsBoardModel'
 import { AgentMark } from './AgentMark'
 import { useAgentsManage } from './AgentsManage'
+import { Highlight } from '../components/Highlight'
 import { useLongPress } from '../components/useLongPress'
 
 export const agentStatusClass = (
@@ -39,6 +40,7 @@ interface LivePaneRowProps {
   pane: AgentPaneModel
   selected?: boolean
   compact?: boolean
+  searchMatch?: { query: string; snippet: string }
 }
 
 interface RecoveryPaneRow {
@@ -83,6 +85,7 @@ function LiveAgentPaneRow({
   pane,
   selected,
   compact = false,
+  searchMatch,
 }: LivePaneRowProps) {
   const t = useT()
   const navigate = useNavigate()
@@ -144,7 +147,16 @@ function LiveAgentPaneRow({
         agent={pane.agent}
         mark={pane.sessionAgent ?? pane.agent}
         title={pane.title}
-        subtitle={turnTitle}
+        subtitle={
+          searchMatch ? (
+            <Highlight text={searchMatch.snippet} query={searchMatch.query} />
+          ) : (
+            turnTitle
+          )
+        }
+        subtitleClassName={
+          searchMatch ? 'agent-pane-search-snippet' : undefined
+        }
         changed={changed}
         compact={compact}
         selected={selected}
@@ -207,6 +219,7 @@ function AgentPaneRowBody({
   mark,
   title,
   subtitle,
+  subtitleClassName,
   changed,
   selected,
   compact,
@@ -219,7 +232,8 @@ function AgentPaneRowBody({
   agent: string
   mark: string
   title: string
-  subtitle?: string
+  subtitle?: ReactNode
+  subtitleClassName?: string
   changed?: string
   selected?: boolean
   compact?: boolean
@@ -254,7 +268,11 @@ function AgentPaneRowBody({
         </span>
         <span className="agent-pane-title">{title}</span>
         {subtitle ? (
-          <span className="agent-pane-turn-title">{subtitle}</span>
+          <span
+            className={`agent-pane-turn-title${subtitleClassName ? ` ${subtitleClassName}` : ''}`}
+          >
+            {subtitle}
+          </span>
         ) : null}
       </span>
       {status}

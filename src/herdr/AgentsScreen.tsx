@@ -20,6 +20,7 @@ import {
   type AgentsViewMode,
 } from './agentsBoardModel'
 import { AgentsBoard, AgentsList } from './AgentsBoard'
+import { AgentsSearch } from './AgentsSearch'
 import { useHerdr, type DesktopHerdrState } from './HerdrProvider'
 import { AgentsManageProvider, useAgentsManage } from './AgentsManage'
 import { HerdrComputerSwitcher } from './HerdrComputerSwitcher'
@@ -49,7 +50,7 @@ function AgentsScreenContent({
   const t = useT()
   const manage = useAgentsManage()
   const navigate = useNavigate()
-  const { agents, byDesktop, computerFor, retry, setWorkspaceMuted } =
+  const { agents, apiFor, byDesktop, computerFor, retry, setWorkspaceMuted } =
     useHerdr()
   const desktopState = byDesktop[decodedDesktopId]
   const state =
@@ -57,6 +58,7 @@ function AgentsScreenContent({
       ? desktopState
       : undefined
   const workspaces = state ? agents(decodedDesktopId) : []
+  const api = apiFor(decodedDesktopId)
   const [mode, setMode] = useState<AgentsViewMode>(loadAgentsViewMode)
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>()
   const ordered = useMemo(
@@ -141,34 +143,45 @@ function AgentsScreenContent({
           desktopId={decodedDesktopId}
           onRetry={() => retry(decodedDesktopId)}
         />
-        {!herdrReady(state) ? null : mode === 'board' ? (
-          <AgentsBoard
-            desktopId={decodedDesktopId}
-            workspaces={ordered}
-            selectedWorkspaceId={selectedWorkspaceId}
-            mutedWorkspaces={state?.mutedWorkspaces ?? []}
-            onSelectWorkspace={selectWorkspace}
-            onSetWorkspaceMuted={(workspaceId, muted) =>
-              void setWorkspaceMuted(decodedDesktopId, workspaceId, muted)
-            }
-          />
-        ) : (
-          <AgentsList
-            desktopId={decodedDesktopId}
-            workspaces={workspaces}
-            mutedWorkspaces={state?.mutedWorkspaces ?? []}
-            onSetWorkspaceMuted={(workspaceId, muted) =>
-              void setWorkspaceMuted(decodedDesktopId, workspaceId, muted)
-            }
-          />
-        )}
+        <AgentsSearch
+          key={decodedDesktopId}
+          api={
+            herdrReady(state) && state?.computerId === api?.herdrComputer
+              ? api
+              : undefined
+          }
+          desktopId={decodedDesktopId}
+          workspaces={workspaces}
+        >
+          {!herdrReady(state) ? null : mode === 'board' ? (
+            <AgentsBoard
+              desktopId={decodedDesktopId}
+              workspaces={ordered}
+              selectedWorkspaceId={selectedWorkspaceId}
+              mutedWorkspaces={state?.mutedWorkspaces ?? []}
+              onSelectWorkspace={selectWorkspace}
+              onSetWorkspaceMuted={(workspaceId, muted) =>
+                void setWorkspaceMuted(decodedDesktopId, workspaceId, muted)
+              }
+            />
+          ) : (
+            <AgentsList
+              desktopId={decodedDesktopId}
+              workspaces={workspaces}
+              mutedWorkspaces={state?.mutedWorkspaces ?? []}
+              onSetWorkspaceMuted={(workspaceId, muted) =>
+                void setWorkspaceMuted(decodedDesktopId, workspaceId, muted)
+              }
+            />
+          )}
+        </AgentsSearch>
         <HerdrArchive desktopId={decodedDesktopId} />
       </div>
     </section>
   )
 }
 
-function herdrReady(state?: DesktopHerdrState) {
+export function herdrReady(state?: DesktopHerdrState) {
   return Boolean(
     state?.desktopOnline && state.supported && state.online && !state.error,
   )

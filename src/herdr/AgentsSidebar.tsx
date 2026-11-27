@@ -13,7 +13,8 @@ import {
   type AgentsViewMode,
 } from './agentsBoardModel'
 import { AgentsBoard, AgentsList } from './AgentsBoard'
-import { AgentsState } from './AgentsScreen'
+import { AgentsSearch } from './AgentsSearch'
+import { AgentsState, herdrReady } from './AgentsScreen'
 import { HerdrComputerSwitcher } from './HerdrComputerSwitcher'
 import { HerdrArchive } from './HerdrArchive'
 import { useHerdr } from './HerdrProvider'
@@ -46,7 +47,7 @@ function AgentsSidebarContent({
   const manage = useAgentsManage()
   const { paneId } = useParams()
   const selectedPaneId = paneId ? decodeURIComponent(paneId) : undefined
-  const { agents, byDesktop, computerFor, retry, setWorkspaceMuted } =
+  const { agents, apiFor, byDesktop, computerFor, retry, setWorkspaceMuted } =
     useHerdr()
   const desktopState = byDesktop[decodedDesktopId]
   const state =
@@ -54,6 +55,7 @@ function AgentsSidebarContent({
       ? desktopState
       : undefined
   const workspaces = state ? agents(decodedDesktopId) : []
+  const api = apiFor(decodedDesktopId)
   const [mode, setMode] = useState<AgentsViewMode>(loadAgentsViewMode)
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>()
   const ordered = useMemo(
@@ -144,31 +146,44 @@ function AgentsSidebarContent({
           desktopId={decodedDesktopId}
           onRetry={() => retry(decodedDesktopId)}
         />
-        {!state ? null : mode === 'board' ? (
-          <AgentsBoard
-            desktopId={decodedDesktopId}
-            workspaces={ordered}
-            selectedWorkspaceId={selectedWorkspaceId}
-            selectedPaneId={selectedPaneId}
-            mutedWorkspaces={state?.mutedWorkspaces ?? []}
-            compact
-            onSelectWorkspace={selectWorkspace}
-            onSetWorkspaceMuted={(workspaceId, muted) =>
-              void setWorkspaceMuted(decodedDesktopId, workspaceId, muted)
-            }
-          />
-        ) : (
-          <AgentsList
-            desktopId={decodedDesktopId}
-            workspaces={workspaces}
-            selectedPaneId={selectedPaneId}
-            mutedWorkspaces={state?.mutedWorkspaces ?? []}
-            compact
-            onSetWorkspaceMuted={(workspaceId, muted) =>
-              void setWorkspaceMuted(decodedDesktopId, workspaceId, muted)
-            }
-          />
-        )}
+        <AgentsSearch
+          key={decodedDesktopId}
+          api={
+            herdrReady(state) && state?.computerId === api?.herdrComputer
+              ? api
+              : undefined
+          }
+          desktopId={decodedDesktopId}
+          workspaces={workspaces}
+          selectedPaneId={selectedPaneId}
+          compact
+        >
+          {!state ? null : mode === 'board' ? (
+            <AgentsBoard
+              desktopId={decodedDesktopId}
+              workspaces={ordered}
+              selectedWorkspaceId={selectedWorkspaceId}
+              selectedPaneId={selectedPaneId}
+              mutedWorkspaces={state?.mutedWorkspaces ?? []}
+              compact
+              onSelectWorkspace={selectWorkspace}
+              onSetWorkspaceMuted={(workspaceId, muted) =>
+                void setWorkspaceMuted(decodedDesktopId, workspaceId, muted)
+              }
+            />
+          ) : (
+            <AgentsList
+              desktopId={decodedDesktopId}
+              workspaces={workspaces}
+              selectedPaneId={selectedPaneId}
+              mutedWorkspaces={state?.mutedWorkspaces ?? []}
+              compact
+              onSetWorkspaceMuted={(workspaceId, muted) =>
+                void setWorkspaceMuted(decodedDesktopId, workspaceId, muted)
+              }
+            />
+          )}
+        </AgentsSearch>
         <HerdrArchive desktopId={decodedDesktopId} />
       </div>
     </section>

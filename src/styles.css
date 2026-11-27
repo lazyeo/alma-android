@@ -9786,6 +9786,22 @@ dialog:focus,
   color: var(--text-secondary);
   font-size: var(--text-xs);
 }
+.agents-search,
+.agents-search-results {
+  margin: 0 16px 8px;
+}
+.agents-sidebar-body .agents-search,
+.agents-sidebar-body .agents-search-results {
+  margin-inline: 10px;
+}
+.agents-search > p {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+.agents-search input::-webkit-search-cancel-button {
+  display: none;
+}
 .agent-pane-list {
   overflow: hidden;
   border: var(--border-hairline) solid var(--gray-7);
@@ -9915,6 +9931,11 @@ dialog:focus,
 }
 .agent-pane-turn-title {
   color: var(--text-tertiary);
+}
+.agent-pane-search-snippet {
+  color: var(--text-secondary);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .agent-pane-copy small {
   flex: 0 0 auto;

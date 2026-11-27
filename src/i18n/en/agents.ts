@@ -1,5 +1,13 @@
 export const agents = {
   title: 'Herdr',
+  search: {
+    label: 'Search Herdr',
+    scope:
+      'Search covers active panes on this computer. Archived and remote panes are excluded.',
+    failed: 'Could not search pane content.',
+    noMatches: 'No matching panes.',
+    titleOnly: 'This desktop supports title search only.',
+  },
   agent: 'Agent',
   working: 'Working…',
   stop: 'Stop',

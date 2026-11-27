@@ -1741,6 +1741,16 @@ export class AlmaApi {
       throw error
     }
   }
+  async searchHerdr(query: string) {
+    const q = query.trim().slice(0, 200)
+    if (q.length < 2) return { hits: [] }
+    if (this.herdrComputer !== undefined)
+      throw new Error('Herdr content search requires the local computer')
+    return this.request<{
+      hits: Array<{ pane: string; snippet: string }>
+      error?: { code: string }
+    }>(`/api/herdr/search?${new URLSearchParams({ q })}`)
+  }
   getHerdrChat(paneId: string, before = -1, limit = 60) {
     const query = new URLSearchParams({
       pane: paneId,

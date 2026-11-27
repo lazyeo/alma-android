@@ -1,5 +1,12 @@
 export const agents = {
   title: 'Herdr',
+  search: {
+    label: '搜索 Herdr',
+    scope: '仅搜索本机当前活跃的 pane，不包含已归档或远程 pane。',
+    failed: '无法搜索 pane 内容。',
+    noMatches: '没有匹配的 pane。',
+    titleOnly: '此桌面版本仅支持按标题搜索。',
+  },
   agent: '助手',
   working: '正在工作…',
   stop: '停止',

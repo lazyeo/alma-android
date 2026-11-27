@@ -1,9 +1,6 @@
+import { highlightQuery } from '../components/Highlight'
 import { expect, it } from 'vitest'
-import {
-  searchSnippet,
-  highlightQuery,
-  parseThreadSearch,
-} from './threadSearch'
+import { searchSnippet, parseThreadSearch } from './threadSearch'
 it('strips markdown and centers a bounded snippet around a literal match', () => {
   const text =
     'before '.repeat(30) +
@@ -15,13 +12,20 @@ it('strips markdown and centers a bounded snippet around a literal match', () =>
   expect(snippet).not.toContain('**')
   expect(snippet).not.toContain('https:')
 })
-it('highlights all case-insensitive literal matches without regex or HTML injection', () => {
+it('highlights all case-insensitive literal matches with regex and HTML metacharacters', () => {
   expect(
     highlightQuery('<b>A+B a+b</b>', 'a+b')
       .filter((p) => p.match)
       .map((p) => p.text),
   ).toEqual(['A+B', 'a+b'])
   expect(highlightQuery('hello', '')).toEqual([{ text: 'hello', match: false }])
+})
+it('highlights at the original offset after a character that expands in lowercase', () => {
+  expect(highlightQuery('İ alpha!', 'ALPHA')).toEqual([
+    { text: 'İ ', match: false },
+    { text: 'alpha', match: true },
+    { text: '!', match: false },
+  ])
 })
 it('normalizes message matches and keeps row IDs and total count', () => {
   expect(

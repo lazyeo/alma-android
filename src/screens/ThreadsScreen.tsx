@@ -1,10 +1,6 @@
-import {
-  highlightQuery,
-  searchSnippet,
-  parseThreadSearch,
-  type SearchHit,
-} from './threadSearch'
-import { isUnsupportedEndpoint } from '../relay'
+import { parseThreadSearch, searchSnippet } from './threadSearch'
+import { Highlight } from '../components/Highlight'
+import { useRemoteSearch } from '../components/useRemoteSearch'
 import { filterProjects, filterThreadList } from './threadListModel'
 import { useUnreadActivity } from '../desktops/ThreadActivityProvider'
 import { haptic } from '../haptics'
@@ -25,7 +21,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TabBar } from '../components/TabBar'
 import {
   useLocation,
@@ -118,44 +114,13 @@ export function ThreadsScreen({
   const presentedError = useRef(error)
   if (error) presentedError.current = error
   const [tab, setTab] = useState<'threads' | 'projects'>('threads')
-  const [remote, setRemote] = useState<{ query: string; hits: SearchHit[] }>({
-    query: '',
-    hits: [],
-  })
-  const [searchState, setSearchState] = useState('')
-  const [searchSupported, setSearchSupported] = useState(true)
+  const fetchSearch = useCallback(
+    async (q: string) => parseThreadSearch(await api.searchThreads(q), q),
+    [api],
+  )
+  const remote = useRemoteSearch(fetchSearch, query, tab === 'threads')
   const { supported: timeCluesSupported, unread: timeCluesUnread } =
     useTimeCluesStatus(pairing.id)
-  useEffect(() => {
-    setSearchSupported(true)
-  }, [api])
-  useEffect(() => {
-    const q = query.trim()
-    let cancelled = false
-    setSearchState('')
-    if (q.length < 2 || tab !== 'threads' || !searchSupported) return
-    setSearchState('loading')
-    const timer = window.setTimeout(() => {
-      api
-        .searchThreads(q)
-        .then((value) => {
-          if (cancelled) return
-          setRemote({ query: q, hits: parseThreadSearch(value, q) })
-          setSearchState('')
-        })
-        .catch((cause) => {
-          if (cancelled) return
-          if (isUnsupportedEndpoint(cause)) {
-            setSearchSupported(false)
-            setSearchState('')
-          } else setSearchState(t('threads.search.contentUnavailable'))
-        })
-    }, 250)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [api, query, tab, searchSupported])
   const { markRead } = useUnreadActivity()
   const almaPresence = useAlmaPresence()
   const personalIds = usePersonalThreadIds(pairing.id)
@@ -628,10 +593,7 @@ export function ThreadsScreen({
                     (row.title || '').toLowerCase().includes(q.toLowerCase()),
                 )
                 // Content search comes straight from the desktop.
-                const hits = excludePersonalThread(
-                  remote.query === q ? remote.hits : [],
-                  personalIds,
-                )
+                const hits = excludePersonalThread(remote.hits, personalIds)
                 const titles = local.map(
                   (row) =>
                     hits.find((h) => h.id === row.id) || {
@@ -700,17 +662,19 @@ export function ThreadsScreen({
                         </section>
                       ) : null,
                     )}
-                    {searchState === 'loading' ? (
+                    {remote.status === 'loading' ? (
                       <p className="empty">
                         <LoaderCircle className="spinner" size={14} />{' '}
                         {t('threads.search.searching')}
                       </p>
-                    ) : searchState ? (
-                      <p className="error">{searchState}</p>
+                    ) : remote.status === 'error' ? (
+                      <p className="error">
+                        {t('threads.search.contentUnavailable')}
+                      </p>
                     ) : !titles.length && !content.length ? (
                       <p className="empty">{t('threads.search.noMatches')}</p>
                     ) : null}
-                    {!searchSupported ? (
+                    {remote.status === 'unsupported' ? (
                       <p className="empty">{t('threads.search.titleOnly')}</p>
                     ) : null}
                   </>
@@ -900,19 +864,5 @@ export function ThreadsScreen({
         </BottomSheet>
       ) : null}
     </section>
-  )
-}
-
-function Highlight({ text, query }: { text: string; query: string }) {
-  return (
-    <>
-      {highlightQuery(text, query).map((part, index) =>
-        part.match ? (
-          <mark key={index}>{part.text}</mark>
-        ) : (
-          <span key={index}>{part.text}</span>
-        ),
-      )}
-    </>
   )
 }
