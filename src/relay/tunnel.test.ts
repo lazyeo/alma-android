@@ -4,6 +4,7 @@ import {
   REQUEST_WATCHDOG_MS,
   SESSION_PROBE_MS,
   TunnelRequestTimeoutError,
+  TunnelSessionLostError,
   type TunnelSession,
 } from './tunnel'
 import { AlmaApi } from './almaApi'
@@ -524,5 +525,89 @@ describe('RelayTunnel sockets', () => {
     } finally {
       tunnel.close()
     }
+  })
+
+  it('answers the next request normally after cancelling an in-flight request', async () => {
+    const session = new FakeSession((frame, current) => {
+      if (frame.t === 'hreq' && frame.path === '/api/second')
+        respond(current, frame, { ok: true })
+    })
+    const tunnel = new RelayTunnel(pairing, undefined, {
+      isNative: () => false,
+      createRelaySession: () => session,
+    })
+    try {
+      await tunnel.connect()
+      const controller = new AbortController()
+      const first = tunnel.fetch('/api/first', { signal: controller.signal })
+      await vi.waitFor(() => expect(session.sent).toHaveLength(1))
+      const firstId = session.sent[0].id
+      controller.abort(new DOMException('Aborted', 'AbortError'))
+      await expect(first).rejects.toThrow('Aborted')
+      expect(session.sent).toContainEqual({ t: 'hcancel', id: firstId })
+
+      // Late frames for the cancelled request must be ignored without stalling the channel.
+      session.emit({ t: 'hres', id: firstId, status: 200, headers: {} })
+      session.emit({
+        t: 'hchunk',
+        id: firstId,
+        b: new TextEncoder().encode('late'),
+      })
+      session.emit({ t: 'hend', id: firstId })
+
+      const second = await tunnel.fetch('/api/second')
+      expect(second.status).toBe(200)
+      await expect(second.json()).resolves.toEqual({ ok: true })
+    } finally {
+      tunnel.close()
+    }
+  })
+
+  it('aborts a fetch that is still waiting on a session probe', async () => {
+    vi.useFakeTimers()
+    const session = new FakeSession()
+    const tunnel = new RelayTunnel(pairing, undefined, {
+      isNative: () => false,
+      createRelaySession: () => session,
+    })
+    try {
+      const first = tunnel.fetch('/api/slow')
+      const firstTimedOut = expect(first).rejects.toBeInstanceOf(
+        TunnelRequestTimeoutError,
+      )
+      await vi.advanceTimersByTimeAsync(REQUEST_WATCHDOG_MS)
+      await firstTimedOut
+
+      const controller = new AbortController()
+      const second = tunnel.fetch('/api/next', { signal: controller.signal })
+      const reason = new DOMException('Cancelled while probing', 'AbortError')
+      controller.abort(reason)
+      await expect(second).rejects.toBe(reason)
+    } finally {
+      tunnel.close()
+    }
+  })
+
+  it('does not reopen a closed tunnel when a waiting fetch resumes after a probe', async () => {
+    vi.useFakeTimers()
+    let created = 0
+    const tunnel = new RelayTunnel(pairing, undefined, {
+      isNative: () => false,
+      createRelaySession: () => {
+        created++
+        return new FakeSession()
+      },
+    })
+    const first = tunnel.fetch('/api/slow')
+    const firstTimedOut = expect(first).rejects.toBeInstanceOf(
+      TunnelRequestTimeoutError,
+    )
+    await vi.advanceTimersByTimeAsync(REQUEST_WATCHDOG_MS)
+    await firstTimedOut
+
+    const waiting = tunnel.fetch('/api/next')
+    tunnel.close()
+    await expect(waiting).rejects.toBeInstanceOf(TunnelSessionLostError)
+    expect(created).toBe(1)
   })
 })

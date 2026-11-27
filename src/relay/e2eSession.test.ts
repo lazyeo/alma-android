@@ -298,4 +298,23 @@ describe('E2ESession endpoints', () => {
     expect(received.mock.calls).toEqual([[{ t: 'hres' }]])
     expect(controlled.socket.close).toHaveBeenCalledOnce()
   })
+
+  it('fails a ready session instead of poisoning sendChain when socket.send throws', async () => {
+    const controlled = controlledSocket()
+    await fakeLanProtocolServer(controlled)
+    const session = new E2ESession(pairing, () => controlled.socket)
+    const connecting = session.connect()
+    await vi.waitFor(() => expect(session.state).toBe('await-hi'))
+    controlled.emit('open')
+    await connecting
+
+    vi.mocked(controlled.socket.send).mockImplementationOnce(() => {
+      throw new Error('socket write failed')
+    })
+    await expect(session.send({ t: 'hcancel', id: 'req-1' })).rejects.toThrow(
+      'socket write failed',
+    )
+    expect(session.state).toBe('failed')
+    expect(controlled.socket.close).toHaveBeenCalledOnce()
+  })
 })

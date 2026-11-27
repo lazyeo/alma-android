@@ -130,6 +130,31 @@ const join = (chunks: Uint8Array[]) => {
 }
 const randomId = () => crypto.randomUUID()
 
+const abortError = (signal: AbortSignal) =>
+  signal.reason ?? new DOMException('Aborted', 'AbortError')
+
+const awaitWithSignal = <T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> => {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.reject(abortError(signal))
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortError(signal))
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
+}
+
 /**
  * The tunnel session carrying a request or socket went away before it was
  * answered; the tunnel is reconnecting, so callers treat it as offline.
@@ -273,6 +298,8 @@ export class RelayTunnel {
    * attempt; otherwise each would start a session and orphan the previous one.
    */
   connect(): Promise<void> {
+    if (this.closed)
+      return Promise.reject(new TunnelSessionLostError('Tunnel is closed'))
     if (this.relaySession?.state === 'ready') return Promise.resolve()
     if (!this.connecting) {
       this.connecting = this.startSession().finally(() => {
@@ -586,10 +613,14 @@ export class RelayTunnel {
     path: string,
     init: TunnelFetchInit = {},
   ): Promise<TunnelResponse> {
+    if (init.signal?.aborted) throw abortError(init.signal)
     if (this.closed) throw new TunnelSessionLostError('Tunnel is closed')
     const previous = this.activeSession()
-    if (previous) await this.probes.get(previous)
-    await this.connect()
+    const probe = previous ? this.probes.get(previous) : undefined
+    if (probe) await awaitWithSignal(probe, init.signal)
+    if (this.closed) throw new TunnelSessionLostError('Tunnel is closed')
+    await awaitWithSignal(this.connect(), init.signal)
+    if (this.closed) throw new TunnelSessionLostError('Tunnel is closed')
     const { timeoutMs, ...rest } = init
     return this.fetchWithSession(this.activeSession(), path, {
       ...rest,
@@ -609,7 +640,7 @@ export class RelayTunnel {
       probe?: boolean
     } = {},
   ): Promise<TunnelResponse> {
-    if (init.signal?.aborted) return Promise.reject(init.signal.reason)
+    if (init.signal?.aborted) return Promise.reject(abortError(init.signal))
     if (!session || session.state !== 'ready')
       return Promise.reject(
         new TunnelSessionLostError('Tunnel session unavailable'),

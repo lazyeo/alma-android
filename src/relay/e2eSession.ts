@@ -278,19 +278,30 @@ export class E2ESession {
       return this.connect()
     }
     const { socket, keys } = this
-    this.sendChain = this.sendChain.then(async () => {
+    const next = this.sendChain.then(async () => {
       if (this.state !== 'ready' || this.socket !== socket)
         throw new Error('Session unavailable')
-      const wire = await sealBytes(
-        keys.c2s,
-        this.sendCounter++,
-        encodeInnerFrame(frame as Record<string, unknown>, this.binary),
+      const plaintext = encodeInnerFrame(
+        frame as Record<string, unknown>,
+        this.binary,
       )
-      if (this.state !== 'ready' || this.socket !== socket)
-        throw new Error('Session unavailable')
-      socket.send(wire)
+      try {
+        const wire = await sealBytes(keys.c2s, this.sendCounter++, plaintext)
+        if (this.state !== 'ready' || this.socket !== socket)
+          throw new Error('Session unavailable')
+        socket.send(wire)
+      } catch (error) {
+        if (this.state === 'ready' && this.socket === socket) {
+          this.failure =
+            error instanceof Error ? error : new Error(String(error))
+          this.setState('failed')
+          socket.close()
+        }
+        throw error
+      }
     })
-    return this.sendChain
+    this.sendChain = next.catch(() => undefined)
+    return next
   }
 
   close() {
