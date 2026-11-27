@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -49,16 +50,19 @@ function Harness({
   )
 }
 
-function renderManage(
-  api: Partial<AlmaApi>,
+function renderManage<T extends Partial<AlmaApi>>(
+  api: T,
   action: 'pane' | 'workspace' | 'new-agent' | 'new-workspace',
 ) {
   const fullApi = {
     getHerdrInfo: vi.fn(async () => ({ online: true })),
     getHerdrMutes: vi.fn(async () => ({ workspaces: [] })),
-    listHerdrComputers: vi.fn(async () => ({ status: 'unsupported' })),
+    listHerdrComputers: vi.fn(async () => ({ status: 'unsupported' as const })),
     getDefaultHerdrAgent: vi.fn(async () => undefined),
-    forHerdrComputer() {
+    getInstalledHerdrAgents: vi.fn(
+      async () => ['claude', 'codex', 'pi'] as const,
+    ),
+    forHerdrComputer(this: AlmaApi) {
       return this
     },
     openJsonSocket: vi.fn(() => ({
@@ -67,13 +71,18 @@ function renderManage(
       onClose: vi.fn(),
     })),
     ...api,
-  } as unknown as AlmaApi
-  render(
+  }
+  const view = (desktopApi: Partial<AlmaApi>) => (
     <LanguageProvider>
       <MemoryRouter>
         <HerdrProvider
           desktops={[
-            { id: 'desktop', name: 'Mac', online: true, api: fullApi },
+            {
+              id: 'desktop',
+              name: 'Mac',
+              online: true,
+              api: desktopApi as AlmaApi,
+            },
           ]}
           notificationSettings={{} as never}
         >
@@ -82,9 +91,14 @@ function renderManage(
           </AgentsManageProvider>
         </HerdrProvider>
       </MemoryRouter>
-    </LanguageProvider>,
+    </LanguageProvider>
   )
-  return fullApi
+  const { rerender } = render(view(fullApi))
+  return {
+    ...fullApi,
+    replaceApi: (next: Partial<AlmaApi>) =>
+      rerender(view({ ...fullApi, ...next })),
+  }
 }
 
 afterEach(() => {
@@ -123,11 +137,11 @@ describe('Herdr management sheets', () => {
     )
   })
 
-  it('opens the agent kind picker directly for a workspace', () => {
+  it('opens the agent kind picker directly for a workspace', async () => {
     renderManage({}, 'new-agent')
     fireEvent.click(screen.getByRole('button', { name: 'Open actions' }))
     expect(screen.getByRole('heading', { name: 'New agent tab' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Claude' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Claude' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Codex' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Pi' })).toBeTruthy()
   })
@@ -142,7 +156,7 @@ describe('Herdr management sheets', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Open actions' }))
     fireEvent.click(screen.getByRole('button', { name: 'New agent tab' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Codex' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Codex' }))
     await waitFor(() =>
       expect(api.herdrCreateTab).toHaveBeenCalledWith('workspace-1', '/repo'),
     )
@@ -161,9 +175,9 @@ describe('Herdr management sheets', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     fireEvent.click(screen.getByRole('button', { name: 'Open actions' }))
     expect(
-      screen
-        .getByRole('button', { name: 'Codex' })
-        .getAttribute('aria-pressed'),
+      (await screen.findByRole('button', { name: 'Codex' })).getAttribute(
+        'aria-pressed',
+      ),
     ).toBe('true')
     expect(
       screen.getByRole('button', { name: 'No agent' }).className,
@@ -177,6 +191,7 @@ describe('Herdr management sheets', () => {
     expect(
       screen.getByRole('button', { name: 'No agent' }).className,
     ).toContain('selected')
+    await screen.findByRole('button', { name: 'Claude' })
     for (const name of ['Claude', 'Codex', 'Pi'])
       expect(
         screen.getByRole('button', { name }).getAttribute('aria-pressed'),
@@ -191,6 +206,7 @@ describe('Herdr management sheets', () => {
     await waitFor(() => expect(api.getDefaultHerdrAgent).toHaveBeenCalled())
     await new Promise((resolve) => setTimeout(resolve, 0))
     fireEvent.click(screen.getByRole('button', { name: 'Open actions' }))
+    await screen.findByRole('button', { name: 'Claude' })
     const rows = screen
       .getAllByRole('button')
       .filter((button) => button.classList.contains('sheet-row'))
@@ -206,10 +222,111 @@ describe('Herdr management sheets', () => {
     await waitFor(() => expect(api.getDefaultHerdrAgent).toHaveBeenCalled())
     await new Promise((resolve) => setTimeout(resolve, 0))
     fireEvent.click(screen.getByRole('button', { name: 'Open actions' }))
+    await screen.findByRole('button', { name: 'Claude' })
     const rows = screen
       .getAllByRole('button')
       .filter((button) => button.classList.contains('sheet-row'))
       .map((button) => button.textContent)
     expect(rows).toEqual(['Claude', 'Codex', 'Pi'])
+  })
+
+  it('waits for installs and refreshes them when the tab picker reopens', async () => {
+    const api = renderManage(
+      {
+        getInstalledHerdrAgents: vi
+          .fn()
+          .mockResolvedValueOnce(['claude'])
+          .mockResolvedValueOnce(['pi']),
+      },
+      'new-agent',
+    )
+    expect(api.getInstalledHerdrAgents).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions' }))
+    expect(screen.queryByRole('button', { name: 'Codex' })).toBeNull()
+    await screen.findByRole('button', { name: 'Claude' })
+    expect(screen.queryByRole('button', { name: 'Pi' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions' }))
+    expect(screen.queryByRole('button', { name: 'Claude' })).toBeNull()
+    await screen.findByRole('button', { name: 'Pi' })
+    expect(api.getInstalledHerdrAgents).toHaveBeenCalledTimes(2)
+  })
+
+  it('discards a pending picker when the active desktop API changes', async () => {
+    let resolveOld!: (kinds: readonly ['claude']) => void
+    const api = renderManage(
+      {
+        getInstalledHerdrAgents: vi.fn(
+          () =>
+            new Promise<readonly ['claude']>((resolve) => {
+              resolveOld = resolve
+            }),
+        ),
+      },
+      'new-agent',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions' }))
+    expect(screen.getByRole('status').textContent).toBe('Loading…')
+
+    api.replaceApi({
+      getInstalledHerdrAgents: vi.fn(async () => ['pi'] as const),
+    })
+    expect(screen.queryByRole('dialog', { name: 'New agent tab' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions' }))
+    await screen.findByRole('button', { name: 'Pi' })
+    await act(async () => resolveOld(['claude']))
+    expect(screen.queryByRole('button', { name: 'Claude' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Pi' })).toBeTruthy()
+  })
+
+  it('shows an empty state when no supported agent is installed', async () => {
+    renderManage(
+      { getInstalledHerdrAgents: vi.fn(async () => []) },
+      'new-agent',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions' }))
+    await screen.findByText('No supported agent is installed on this computer.')
+    expect(screen.queryByRole('button', { name: 'Claude' })).toBeNull()
+  })
+
+  it('creates an explicitly agent-free workspace while discovery is pending', async () => {
+    const api = renderManage(
+      {
+        getDefaultHerdrAgent: vi.fn(async () => 'claude' as const),
+        getInstalledHerdrAgents: vi.fn(() => new Promise<never>(() => {})),
+        herdrCreateWorkspace: vi.fn(async () => ({ pane_id: 'pane-new' })),
+        herdrStartAgent: vi.fn(),
+      },
+      'new-workspace',
+    )
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions' }))
+    const create = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Create workspace',
+    })
+    expect(create.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'No agent' }))
+    expect(create.disabled).toBe(false)
+    fireEvent.click(create)
+    await waitFor(() => expect(api.herdrCreateWorkspace).toHaveBeenCalled())
+    expect(api.herdrStartAgent).not.toHaveBeenCalled()
+  })
+
+  it('creates a workspace without starting an uninstalled desktop default', async () => {
+    const api = renderManage(
+      {
+        getDefaultHerdrAgent: vi.fn(async () => 'codex' as const),
+        getInstalledHerdrAgents: vi.fn(async () => ['claude'] as const),
+        herdrCreateWorkspace: vi.fn(async () => ({ pane_id: 'pane-new' })),
+        herdrStartAgent: vi.fn(),
+      },
+      'new-workspace',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions' }))
+    await screen.findByRole('button', { name: 'Claude' })
+    expect(screen.queryByRole('button', { name: 'Codex' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
+    await waitFor(() => expect(api.herdrCreateWorkspace).toHaveBeenCalled())
+    expect(api.herdrStartAgent).not.toHaveBeenCalled()
   })
 })

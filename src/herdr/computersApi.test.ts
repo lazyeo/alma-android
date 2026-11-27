@@ -237,3 +237,56 @@ describe('desktop default Herdr agent', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 })
+
+describe('installed Herdr agents', () => {
+  it.each([
+    { installed: ['claude'], expected: ['claude'] },
+    { installed: ['amp', 'pi', 'agy', 'claude'], expected: ['claude', 'pi'] },
+    { installed: [], expected: [] },
+  ])(
+    'filters the installed list $installed',
+    async ({ installed, expected }) => {
+      const { api, fetch } = desktop(
+        vi.fn().mockResolvedValue(reply({ installed })),
+      )
+      await expect(api.getInstalledHerdrAgents()).resolves.toEqual(expected)
+      expect(fetch).toHaveBeenCalledWith(
+        '/api/herdr/agents',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    },
+  )
+
+  it('asks the chosen remote computer for its own installs', async () => {
+    const { api, fetch } = desktop(
+      vi.fn().mockResolvedValue(reply({ installed: ['pi'] })),
+    )
+    await expect(
+      api.forHerdrComputer(MINI).getInstalledHerdrAgents(),
+    ).resolves.toEqual(['pi'])
+    expect(fetch).toHaveBeenCalledWith(
+      `/api/herdr/computers/${MINI}/agents`,
+      expect.anything(),
+    )
+  })
+
+  it.each([404, 500])('offers the legacy list on HTTP %i', async (status) => {
+    const { api } = desktop(vi.fn().mockResolvedValue(reply({}, status)))
+    await expect(api.getInstalledHerdrAgents()).resolves.toEqual([
+      'claude',
+      'codex',
+      'pi',
+    ])
+  })
+
+  it('offers the legacy list on a transport failure', async () => {
+    const { api } = desktop(
+      vi.fn().mockRejectedValue(new Error('Disconnected')),
+    )
+    await expect(api.getInstalledHerdrAgents()).resolves.toEqual([
+      'claude',
+      'codex',
+      'pi',
+    ])
+  })
+})

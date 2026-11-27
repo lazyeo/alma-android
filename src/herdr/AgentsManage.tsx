@@ -10,6 +10,7 @@ import { useNavigate } from 'react-router-dom'
 import { BottomSheet } from '../components/BottomSheet'
 import { desktopAgentPanePath } from '../desktopRoutes'
 import { useT } from '../i18n'
+import type { AlmaApi } from '../relay/almaApi'
 import { firstString, type HerdrAgentKind } from './manage'
 import type { AgentPaneModel, AgentWorkspaceModel } from './model'
 import { useHerdr } from './HerdrProvider'
@@ -21,6 +22,12 @@ type Target =
 type EditTarget =
   | { kind: 'pane'; id: string; value: string }
   | { kind: 'workspace'; id: string; value: string }
+
+type AgentPicker = {
+  api: AlmaApi
+  workspace?: AgentWorkspaceModel
+  installed?: readonly HerdrAgentKind[]
+}
 
 interface AgentsManageValue {
   openPane(pane: AgentPaneModel): void
@@ -43,13 +50,17 @@ export function useAgentsManage() {
   return useContext(Context) ?? unavailableManage
 }
 
-const kinds: HerdrAgentKind[] = ['claude', 'codex', 'pi']
-
-/** The desktop's default agent first, as the desktop would pick it. */
-const kindsFor = (defaultKind?: HerdrAgentKind) =>
-  defaultKind
-    ? [defaultKind, ...kinds.filter((kind) => kind !== defaultKind)]
-    : kinds
+/**
+ * The agents to offer, with the desktop's default first as the desktop would
+ * pick it; a default that isn't installed isn't offered.
+ */
+const kindsFor = (
+  installed: readonly HerdrAgentKind[],
+  defaultKind?: HerdrAgentKind,
+) =>
+  defaultKind && installed.includes(defaultKind)
+    ? [defaultKind, ...installed.filter((kind) => kind !== defaultKind)]
+    : installed
 
 export function AgentsManageProvider({
   desktopId,
@@ -65,27 +76,52 @@ export function AgentsManageProvider({
   const [target, setTarget] = useState<Target>()
   const [editing, setEditing] = useState<EditTarget>()
   const [closing, setClosing] = useState<Target>()
-  const [agentWorkspace, setAgentWorkspace] = useState<AgentWorkspaceModel>()
-  const [creatingWorkspace, setCreatingWorkspace] = useState(false)
+  const [picker, setPicker] = useState<AgentPicker>()
   const [workspaceLabel, setWorkspaceLabel] = useState('')
-  const [workspaceKind, setWorkspaceKind] = useState<HerdrAgentKind>()
+  const [workspaceChoice, setWorkspaceChoice] = useState<HerdrAgentKind>()
   const [busy, setBusy] = useState(false)
   const [startingWorkspaceId, setStartingWorkspaceId] = useState<string>()
   const [error, setError] = useState<string>()
-  // The desktop starts new Herdr conversations with its coding agent
-  // setting; unknown (unreadable, another computer) keeps the plain pickers.
-  const [defaultKind, setDefaultKind] = useState<HerdrAgentKind>()
+  const [desktopDefault, setDesktopDefault] = useState<{
+    api: AlmaApi
+    kind?: HerdrAgentKind
+  }>()
   useEffect(() => {
-    setDefaultKind(undefined)
+    setPicker((current) => (current?.api === api ? current : undefined))
+    setTarget(undefined)
     if (!api) return
     let current = true
     void api.getDefaultHerdrAgent().then((kind) => {
-      if (current) setDefaultKind(kind)
+      if (current) setDesktopDefault({ api, kind })
     })
     return () => {
       current = false
     }
   }, [api])
+
+  const activePicker = picker?.api === api ? picker : undefined
+  const agentWorkspace = activePicker?.workspace
+  const installed = activePicker?.installed
+  const defaultKind =
+    desktopDefault?.api === api ? desktopDefault?.kind : undefined
+  const waitingForWorkspaceAgent = Boolean(workspaceChoice && !installed)
+  const workspaceKind =
+    workspaceChoice && installed?.includes(workspaceChoice)
+      ? workspaceChoice
+      : undefined
+
+  const openAgentPicker = (workspace?: AgentWorkspaceModel) => {
+    if (!api || busy) return
+    const opened = { api, workspace }
+    setWorkspaceChoice(workspace ? undefined : defaultKind)
+    setPicker(opened)
+    // Refresh on each open. Ignore the answer if the picker has since changed.
+    void api.getInstalledHerdrAgents().then((installed) => {
+      setPicker((current) =>
+        current === opened ? { ...opened, installed } : current,
+      )
+    })
+  }
 
   const fail = (reason: unknown) =>
     setError(reason instanceof Error ? reason.message : String(reason))
@@ -107,10 +143,10 @@ export function AgentsManageProvider({
     workspace: AgentWorkspaceModel,
     kind: HerdrAgentKind,
   ) => {
-    if (!api || busy) return
+    if (!api || busy || !installed?.includes(kind)) return
     setBusy(true)
     setStartingWorkspaceId(workspace.id)
-    setAgentWorkspace(undefined)
+    setPicker(undefined)
     try {
       const cwd = workspace.panes[0]?.cwd
       const created = await api.herdrCreateTab(workspace.id, cwd)
@@ -128,7 +164,7 @@ export function AgentsManageProvider({
   }
 
   const createWorkspace = async () => {
-    if (!api || busy) return
+    if (!api || busy || waitingForWorkspaceAgent) return
     setBusy(true)
     try {
       const created = await api.herdrCreateWorkspace(
@@ -137,7 +173,7 @@ export function AgentsManageProvider({
       const paneId = firstString('pane_id', created)
       if (!paneId) throw new Error(t('agents.newWorkspaceFailed'))
       if (workspaceKind) await api.herdrStartAgent(workspaceKind, paneId)
-      setCreatingWorkspace(false)
+      setPicker(undefined)
       await waitForPane(paneId)
       navigate(desktopAgentPanePath(desktopId, paneId))
     } catch (reason) {
@@ -184,11 +220,8 @@ export function AgentsManageProvider({
         openPane: (pane) => setTarget({ kind: 'pane', pane }),
         openWorkspace: (workspace) =>
           setTarget({ kind: 'workspace', workspace }),
-        openNewAgentTab: (workspace) => setAgentWorkspace(workspace),
-        openNewWorkspace: () => {
-          setWorkspaceKind(defaultKind)
-          setCreatingWorkspace(true)
-        },
+        openNewAgentTab: openAgentPicker,
+        openNewWorkspace: () => openAgentPicker(),
         startingWorkspaceId,
       }}
     >
@@ -241,7 +274,7 @@ export function AgentsManageProvider({
               <button
                 className="sheet-row"
                 onClick={() => {
-                  setAgentWorkspace(target.workspace)
+                  openAgentPicker(target.workspace)
                   setTarget(undefined)
                 }}
               >
@@ -321,23 +354,24 @@ export function AgentsManageProvider({
       {agentWorkspace ? (
         <BottomSheet
           title={t('agents.newAgentTab')}
-          onClose={() => !busy && setAgentWorkspace(undefined)}
+          onClose={() => !busy && setPicker(undefined)}
         >
           <AgentKinds
             disabled={busy}
+            installed={installed}
             defaultKind={defaultKind}
             onSelect={(kind) => void start(agentWorkspace, kind)}
           />
         </BottomSheet>
       ) : null}
-      {creatingWorkspace ? (
+      {activePicker && !agentWorkspace ? (
         <BottomSheet
           title={t('agents.newWorkspace')}
-          onClose={() => !busy && setCreatingWorkspace(false)}
+          onClose={() => !busy && setPicker(undefined)}
           footer={
             <button
               className="primary"
-              disabled={busy}
+              disabled={busy || waitingForWorkspaceAgent}
               onClick={() => void createWorkspace()}
             >
               {busy ? <LoaderCircle className="spinner" size={16} /> : null}
@@ -356,20 +390,17 @@ export function AgentsManageProvider({
             <legend>{t('agents.optionalAgent')}</legend>
             <button
               className={!workspaceKind ? 'selected' : ''}
-              onClick={() => setWorkspaceKind(undefined)}
+              onClick={() => setWorkspaceChoice(undefined)}
             >
               {t('agents.noAgent')}
             </button>
-            {kindsFor(defaultKind).map((kind) => (
-              <button
-                className={workspaceKind === kind ? 'selected' : ''}
-                key={kind}
-                aria-pressed={workspaceKind === kind}
-                onClick={() => setWorkspaceKind(kind)}
-              >
-                {t(`agents.kind.${kind}`)}
-              </button>
-            ))}
+            <AgentKinds
+              disabled={busy}
+              installed={installed}
+              defaultKind={defaultKind}
+              selected={workspaceKind ?? null}
+              onSelect={setWorkspaceChoice}
+            />
           </fieldset>
         </BottomSheet>
       ) : null}
@@ -379,29 +410,35 @@ export function AgentsManageProvider({
 
 function AgentKinds({
   disabled,
+  installed,
   defaultKind,
+  selected,
   onSelect,
 }: {
   disabled: boolean
+  installed?: readonly HerdrAgentKind[]
   defaultKind?: HerdrAgentKind
+  selected?: HerdrAgentKind | null
   onSelect(kind: HerdrAgentKind): void
 }) {
   const t = useT()
-  return (
-    <div className="sheet-list">
-      {kindsFor(defaultKind).map((kind) => (
-        <button
-          className="sheet-row"
-          disabled={disabled}
-          key={kind}
-          onClick={() => onSelect(kind)}
-        >
-          <span>{t(`agents.kind.${kind}`)}</span>
-          {kind === defaultKind ? (
-            <small className="sheet-row-note">{t('agents.defaultAgent')}</small>
-          ) : null}
-        </button>
-      ))}
-    </div>
-  )
+  if (!installed) return <p role="status">{t('common.loading')}</p>
+  const inline = selected !== undefined
+  if (!installed.length)
+    return inline ? null : <p className="empty">{t('agents.noneInstalled')}</p>
+  const buttons = kindsFor(installed, defaultKind).map((kind) => (
+    <button
+      className={inline ? (selected === kind ? 'selected' : '') : 'sheet-row'}
+      aria-pressed={inline ? selected === kind : undefined}
+      disabled={disabled}
+      key={kind}
+      onClick={() => onSelect(kind)}
+    >
+      <span>{t(`agents.kind.${kind}`)}</span>
+      {!inline && kind === defaultKind ? (
+        <small className="sheet-row-note">{t('agents.defaultAgent')}</small>
+      ) : null}
+    </button>
+  ))
+  return inline ? <>{buttons}</> : <div className="sheet-list">{buttons}</div>
 }

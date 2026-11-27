@@ -1,6 +1,7 @@
 import {
   agentTabName,
   desktopDefaultAgent,
+  herdrAgentKinds,
   type CoderAgentProvider,
   type HerdrAgentKind,
 } from '../herdr/manage'
@@ -1388,6 +1389,21 @@ export class AlmaApi {
     } catch {
       return undefined
     }
+  }
+  /** Desktops before 0.4.1226 fall back to the legacy picker. */
+  async getInstalledHerdrAgents(): Promise<readonly HerdrAgentKind[]> {
+    try {
+      const response = await this.request<{ installed?: unknown } | undefined>(
+        this.herdrPath('agents'),
+        { timeoutMs: 20_000 },
+      )
+      const installed = response?.installed
+      if (Array.isArray(installed))
+        return herdrAgentKinds.filter((kind) => installed.includes(kind))
+    } catch {
+      // A failed request also keeps the legacy choices available.
+    }
+    return herdrAgentKinds
   }
   getHerdrMutes() {
     return this.request<{ workspaces: string[] }>(this.herdrPath('mutes'))

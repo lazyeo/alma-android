@@ -1,4 +1,5 @@
-export type HerdrAgentKind = 'claude' | 'codex' | 'pi'
+export const herdrAgentKinds = ['claude', 'codex', 'pi'] as const
+export type HerdrAgentKind = (typeof herdrAgentKinds)[number]
 
 export function firstString(key: string, json: unknown): string | undefined {
   if (!json || typeof json !== 'object') return undefined

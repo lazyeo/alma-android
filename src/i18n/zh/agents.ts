@@ -28,6 +28,7 @@ export const agents = {
   optionalAgent: '启动 Agent（可选）',
   defaultAgent: '桌面默认',
   noAgent: '不启动 Agent',
+  noneInstalled: '这台电脑没有安装可启动的 Agent。',
   starting: '正在启动…',
   newTabFailed: '无法创建 Agent 标签页',
   newWorkspaceFailed: '无法创建工作区',

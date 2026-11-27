@@ -28,6 +28,7 @@ export const agents = {
   optionalAgent: 'Start an agent (optional)',
   defaultAgent: 'Desktop default',
   noAgent: 'No agent',
+  noneInstalled: 'No supported agent is installed on this computer.',
   starting: 'Starting…',
   newTabFailed: 'Could not create the agent tab.',
   newWorkspaceFailed: 'Could not create the workspace.',
