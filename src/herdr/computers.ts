@@ -96,7 +96,10 @@ export function effectiveComputer(
  * `GET /api/herdr/workspaces` (a reduced snapshot) and rebuilds the parts
  * the agent list reads.
  */
-export function snapshotFromWorkspaces(json: unknown): HerdrSnapshot {
+export function snapshotFromWorkspaces(
+  json: unknown,
+  sleepingPaneIds?: ReadonlySet<string>,
+): HerdrSnapshot {
   const list =
     json && typeof json === 'object' && 'workspaces' in json
       ? (json as { workspaces?: unknown }).workspaces
@@ -133,6 +136,9 @@ export function snapshotFromWorkspaces(json: unknown): HerdrSnapshot {
         workspace_id: workspaceId,
         agent: typeof item.agent === 'string' ? item.agent : null,
         agent_status: typeof item.status === 'string' ? item.status : 'unknown',
+        ...(sleepingPaneIds
+          ? { sleeping: sleepingPaneIds.has(item.pane_id) }
+          : {}),
       }
       if (tabId) pane.tab_id = tabId
       if (typeof item.title === 'string') pane.title = item.title

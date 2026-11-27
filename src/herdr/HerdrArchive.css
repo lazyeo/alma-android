@@ -1,0 +1,7 @@
+.herdr-archive-entry {
+  margin: 12px 16px 16px;
+  border-top: var(--border-hairline) solid var(--gray-7);
+}
+.agents-sidebar-body .herdr-archive-entry {
+  margin-inline: 10px;
+}

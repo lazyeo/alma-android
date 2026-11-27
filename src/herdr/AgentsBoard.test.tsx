@@ -292,3 +292,45 @@ describe('AgentPaneRow blocked quick answer', () => {
     expect(screen.getByRole('button', { name: '1. Staging' })).toBeTruthy()
   })
 })
+
+it('shows a sleeping pane without claiming that it is merely idle', () => {
+  render(
+    <MemoryRouter>
+      <AgentPaneRow
+        desktopId="desktop"
+        pane={{
+          id: 'pane-1',
+          workspaceId: 'workspace-1',
+          agent: 'claude',
+          status: 'idle',
+          title: 'Dormant session',
+          sleeping: true,
+        }}
+      />
+    </MemoryRouter>,
+  )
+  expect(screen.getByText('agents.recovery.sleeping')).toBeTruthy()
+  expect(screen.queryByText('agents.status.idle')).toBeNull()
+})
+
+it('activates a recovery row from the keyboard without showing live actions', () => {
+  const reopen = vi.fn()
+  render(
+    <MemoryRouter>
+      <AgentPaneRow
+        recovery={{
+          agent: 'claude',
+          title: 'Archived session',
+          subtitle: 'Manual · November 27',
+          actionLabel: 'Reopen',
+          onActivate: reopen,
+        }}
+      />
+    </MemoryRouter>,
+  )
+  const row = screen.getByRole('button', { name: 'Reopen: Archived session' })
+  fireEvent.keyDown(row, { key: 'Enter' })
+  expect(reopen).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('button', { name: 'agents.tabActions' })).toBeNull()
+  expect(screen.getByText('Manual · November 27')).toBeTruthy()
+})

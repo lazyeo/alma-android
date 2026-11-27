@@ -23,14 +23,19 @@ import { AgentsBoard, AgentsList } from './AgentsBoard'
 import { useHerdr, type DesktopHerdrState } from './HerdrProvider'
 import { AgentsManageProvider, useAgentsManage } from './AgentsManage'
 import { HerdrComputerSwitcher } from './HerdrComputerSwitcher'
+import { HerdrArchive } from './HerdrArchive'
 import { HerdrSetupActions } from './HerdrSetupActions'
 import { herdrSetupAction } from './setup'
 
 export function AgentsScreen() {
   const { desktopId = '' } = useParams()
   const decodedDesktopId = decodeURIComponent(desktopId)
+  const computerId = useHerdr().computerFor(decodedDesktopId)
   return (
-    <AgentsManageProvider desktopId={decodedDesktopId}>
+    <AgentsManageProvider
+      key={JSON.stringify([decodedDesktopId, computerId])}
+      desktopId={decodedDesktopId}
+    >
       <AgentsScreenContent desktopId={decodedDesktopId} />
     </AgentsManageProvider>
   )
@@ -44,9 +49,14 @@ function AgentsScreenContent({
   const t = useT()
   const manage = useAgentsManage()
   const navigate = useNavigate()
-  const { agents, byDesktop, retry, setWorkspaceMuted } = useHerdr()
-  const workspaces = agents(decodedDesktopId)
-  const state = byDesktop[decodedDesktopId]
+  const { agents, byDesktop, computerFor, retry, setWorkspaceMuted } =
+    useHerdr()
+  const desktopState = byDesktop[decodedDesktopId]
+  const state =
+    desktopState?.computerId === computerFor(decodedDesktopId)
+      ? desktopState
+      : undefined
+  const workspaces = state ? agents(decodedDesktopId) : []
   const [mode, setMode] = useState<AgentsViewMode>(loadAgentsViewMode)
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>()
   const ordered = useMemo(
@@ -152,6 +162,7 @@ function AgentsScreenContent({
             }
           />
         )}
+        <HerdrArchive desktopId={decodedDesktopId} />
       </div>
     </section>
   )

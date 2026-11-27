@@ -84,6 +84,36 @@ const respond = (session: FakeSession, request: any, body: unknown) => {
 }
 
 describe('RelayTunnel.connect', () => {
+  it('does not send a write cancelled while the tunnel connects', async () => {
+    let finishConnect!: () => void
+    const gate = new Promise<void>((resolve) => {
+      finishConnect = resolve
+    })
+    const relay = new FakeSession(
+      (frame, session) => respond(session, frame, {}),
+      () => gate,
+    )
+    const tunnel = new RelayTunnel(pairing, undefined, {
+      isNative: () => false,
+      createRelaySession: () => relay,
+    })
+    const controller = new AbortController()
+    const request = tunnel.fetch('/api/herdr/wake', {
+      method: 'POST',
+      signal: controller.signal,
+    })
+    controller.abort()
+    finishConnect()
+    try {
+      await expect(request).rejects.toMatchObject({ name: 'AbortError' })
+      expect(relay.sent.some(({ path }) => path === '/api/herdr/wake')).toBe(
+        false,
+      )
+    } finally {
+      tunnel.close()
+    }
+  })
+
   it('reuses an in-flight connect instead of racing a second session', async () => {
     const factory = vi.fn(pendingSocket)
     const tunnel = new RelayTunnel(pairing, factory)

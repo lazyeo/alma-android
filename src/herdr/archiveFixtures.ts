@@ -1,0 +1,15 @@
+export const archivedChat = {
+  id: 'a1',
+  archived_at: 1795824000000,
+  reason: 'manual',
+  workspace_id: 'w1',
+  workspace: 'Sample workspace',
+  folder: '/sample',
+  tab: 'Code review',
+  title: 'Review the workspace changes',
+  agent: 'claude',
+  session: 'demo-session',
+  cwd: '/sample',
+  args: [],
+  last_active_at: null,
+} as const

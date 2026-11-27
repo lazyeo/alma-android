@@ -1,16 +1,22 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from '@testing-library/react'
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentPaneScreen } from './HerdrScreens'
 
 let paneId = 'pane-a'
 let agentStatus = 'idle'
+let paneBSleeping = false
+let snapshotComputer: string | undefined
+let hasSnapshot = true
+let sleepSupported: boolean | undefined = true
 let chatItems: Array<Record<string, unknown>> = [
   { id: 'm1', kind: 'assistant', text: 'Pane B transcript' },
 ]
@@ -18,6 +24,7 @@ const blockedMenu = `Run this command?\n> 1. Yes, run command\n  2. Yes, always 
 const remoteApi = {
   herdrComputer: '0123456789abcdef',
   herdrUploadsSupported: false,
+  wakeHerdrPane: vi.fn(async () => ({ ok: true })),
   getHerdrChat: vi.fn(async () => ({
     session_id: 's1',
     page: { items: [{ id: 'r1', kind: 'assistant', text: 'Remote pane' }] },
@@ -31,6 +38,7 @@ const remoteApi = {
 const api = {
   forHerdrComputer: vi.fn((id?: string) => (id ? remoteApi : api)),
   herdrUploadsSupported: true,
+  wakeHerdrPane: vi.fn(async () => ({ ok: true })),
   promptHerdrAgent: vi.fn(async () => undefined),
   herdrUpload: vi.fn(async (_bytes, _mediaType, name) => ({
     path: `/desktop/uploads/${name}`,
@@ -97,22 +105,27 @@ vi.mock('./HerdrProvider', () => ({
     selectComputer,
     byDesktop: {
       desktop: {
-        snapshot: {
-          panes: [
-            { pane_id: 'pane-a', agent: 'agy', agent_status: 'idle' },
-            {
-              pane_id: 'pane-b',
-              agent: 'claude',
-              agent_status: agentStatus,
-              turn_title: 'Ship safer command approvals',
-            },
-            {
-              pane_id: 'pane-c',
-              agent: 'codex',
-              agent_status: 'idle',
-            },
-          ],
-        },
+        computerId: snapshotComputer,
+        sleepSupported,
+        snapshot: hasSnapshot
+          ? {
+              panes: [
+                { pane_id: 'pane-a', agent: 'agy', agent_status: 'idle' },
+                {
+                  pane_id: 'pane-b',
+                  agent: 'claude',
+                  agent_status: agentStatus,
+                  sleeping: paneBSleeping,
+                  turn_title: 'Ship safer command approvals',
+                },
+                {
+                  pane_id: 'pane-c',
+                  agent: 'codex',
+                  agent_status: 'idle',
+                },
+              ],
+            }
+          : undefined,
       },
     },
   }),
@@ -173,6 +186,10 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   agentStatus = 'idle'
+  paneBSleeping = false
+  snapshotComputer = undefined
+  hasSnapshot = true
+  sleepSupported = true
   chatItems = [{ id: 'm1', kind: 'assistant', text: 'Pane B transcript' }]
   location.search = ''
 })
@@ -195,6 +212,146 @@ describe('AgentPaneScreen computer links', () => {
     render(<AgentPaneScreen />)
     expect(await screen.findByText('Pane B transcript')).toBeTruthy()
     expect(selectComputer).not.toHaveBeenCalled()
+  })
+})
+
+describe('AgentPaneScreen sleeping panes', () => {
+  it('opens the stored transcript while waking a pane from its first snapshot once', async () => {
+    paneId = 'pane-b'
+    hasSnapshot = false
+    paneBSleeping = true
+    let resolveWake!: (result: { ok: boolean }) => void
+    api.wakeHerdrPane.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveWake = resolve
+        }),
+    )
+    const view = render(
+      <StrictMode>
+        <AgentPaneScreen />
+      </StrictMode>,
+    )
+    expect(await screen.findByText('Pane B transcript')).toBeTruthy()
+    expect(api.wakeHerdrPane).not.toHaveBeenCalled()
+
+    hasSnapshot = true
+    sleepSupported = undefined
+    view.rerender(
+      <StrictMode>
+        <AgentPaneScreen />
+      </StrictMode>,
+    )
+    expect(api.wakeHerdrPane).not.toHaveBeenCalled()
+    sleepSupported = true
+    view.rerender(
+      <StrictMode>
+        <AgentPaneScreen />
+      </StrictMode>,
+    )
+    expect(screen.getByText('agents.recovery.waking')).toBeTruthy()
+    expect(screen.getByText('Pane B transcript')).toBeTruthy()
+    expect(api.wakeHerdrPane).toHaveBeenCalledExactlyOnceWith('pane-b')
+    await act(async () => resolveWake({ ok: true }))
+    expect(screen.queryByText('agents.recovery.waking')).toBeNull()
+  })
+
+  it('wakes on the linked computer only after its own snapshot arrives', async () => {
+    paneId = 'pane-b'
+    paneBSleeping = true
+    location.search = '?computer=0123456789abcdef'
+    const view = render(<AgentPaneScreen />)
+    expect(await screen.findByText('Remote pane')).toBeTruthy()
+    expect(remoteApi.wakeHerdrPane).not.toHaveBeenCalled()
+
+    // The reduced remote board may arrive before its sleeping data.
+    snapshotComputer = remoteApi.herdrComputer
+    sleepSupported = undefined
+    paneBSleeping = false
+    view.rerender(<AgentPaneScreen />)
+    expect(remoteApi.wakeHerdrPane).not.toHaveBeenCalled()
+
+    paneBSleeping = true
+    sleepSupported = true
+    view.rerender(<AgentPaneScreen />)
+    await waitFor(() =>
+      expect(remoteApi.wakeHerdrPane).toHaveBeenCalledExactlyOnceWith('pane-b'),
+    )
+    expect(api.wakeHerdrPane).not.toHaveBeenCalled()
+  })
+
+  it('wakes when switched to a sleeping pane and lets the user retry a failed wake', async () => {
+    paneId = 'pane-c'
+    paneBSleeping = true
+    api.wakeHerdrPane.mockRejectedValueOnce(new Error('wake failed'))
+    const view = render(<AgentPaneScreen />)
+    await screen.findByText('Pane B transcript')
+    expect(api.wakeHerdrPane).not.toHaveBeenCalled()
+
+    paneId = 'pane-b'
+    view.rerender(<AgentPaneScreen />)
+    expect(await screen.findByText('agents.recovery.wakeFailed')).toBeTruthy()
+    expect(api.wakeHerdrPane).toHaveBeenCalledExactlyOnceWith('pane-b')
+    fireEvent.click(
+      screen.getByRole('button', { name: 'agents.recovery.wake' }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByText('agents.recovery.wakeFailed')).toBeNull(),
+    )
+    expect(api.wakeHerdrPane).toHaveBeenCalledTimes(2)
+  })
+
+  it('hides wake controls when the sleeping endpoint is unsupported', async () => {
+    paneId = 'pane-b'
+    paneBSleeping = true
+    sleepSupported = false
+    render(<AgentPaneScreen />)
+    await screen.findByText('Pane B transcript')
+    expect(api.wakeHerdrPane).not.toHaveBeenCalled()
+    expect(screen.queryByText('agents.recovery.sleeping')).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: 'agents.recovery.wake' }),
+    ).toBeNull()
+  })
+
+  it('uses the server wake on send while keeping the draft available after a timeout', async () => {
+    paneId = 'pane-b'
+    const view = render(<AgentPaneScreen />)
+    await screen.findByText('Pane B transcript')
+    paneBSleeping = true
+    view.rerender(<AgentPaneScreen />)
+    expect(screen.getByText('agents.recovery.sleeping')).toBeTruthy()
+    expect(api.wakeHerdrPane).not.toHaveBeenCalled()
+
+    let rejectSend!: (reason: Error) => void
+    api.promptHerdrAgent.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectSend = reject
+        }),
+    )
+    const composer = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'agents.message',
+    })
+    fireEvent.change(composer, { target: { value: 'keep this draft' } })
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'agents.send',
+    })
+    fireEvent.click(send)
+
+    expect(screen.getByText('agents.recovery.waking')).toBeTruthy()
+    expect(send.disabled).toBe(true)
+    expect(api.promptHerdrAgent).toHaveBeenCalledExactlyOnceWith(
+      'pane-b',
+      'keep this draft',
+    )
+    expect(api.wakeHerdrPane).not.toHaveBeenCalled()
+    expect(api.readHerdrPane).not.toHaveBeenCalled()
+
+    await act(async () => rejectSend(new DOMException('Aborted', 'AbortError')))
+    expect(screen.getByText('agents.recovery.sendTimedOut')).toBeTruthy()
+    expect(composer.value).toBe('keep this draft')
+    expect(send.disabled).toBe(false)
   })
 })
 

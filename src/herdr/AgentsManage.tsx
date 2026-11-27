@@ -1,19 +1,30 @@
-import { LoaderCircle, Pencil, Plus, Trash2 } from 'lucide-react'
+import {
+  Archive,
+  LoaderCircle,
+  Moon,
+  Pencil,
+  Plus,
+  Sun,
+  Trash2,
+} from 'lucide-react'
 import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { BottomSheet } from '../components/BottomSheet'
-import { desktopAgentPanePath } from '../desktopRoutes'
+import { desktopAgentPanePath, desktopAgentsPath } from '../desktopRoutes'
 import { useT } from '../i18n'
 import type { AlmaApi } from '../relay/almaApi'
 import { firstString, type HerdrAgentKind } from './manage'
 import type { AgentPaneModel, AgentWorkspaceModel } from './model'
 import { useHerdr } from './HerdrProvider'
+import { herdrRecoveryErrorKey } from './recovery'
 
 type Target =
   | { kind: 'pane'; pane: AgentPaneModel }
@@ -71,12 +82,27 @@ export function AgentsManageProvider({
 }) {
   const t = useT()
   const navigate = useNavigate()
+  const location = useLocation()
+  const { paneId } = useParams()
+  const currentLocation = useRef<typeof location>()
+  useLayoutEffect(() => {
+    currentLocation.current = location
+    return () => {
+      currentLocation.current = undefined
+    }
+  }, [location])
   const herdr = useHerdr()
   const api = herdr.apiFor(desktopId)
+  const state = herdr.byDesktop[desktopId]
+  const scopedState =
+    state?.computerId === herdr.computerFor(desktopId) ? state : undefined
   const [target, setTarget] = useState<Target>()
   const [editing, setEditing] = useState<EditTarget>()
   const [closing, setClosing] = useState<Target>()
   const [picker, setPicker] = useState<AgentPicker>()
+  const [archiving, setArchiving] = useState<AgentPaneModel>()
+  const [recoveryError, setRecoveryError] = useState<string>()
+  const [sleepChanging, setSleepChanging] = useState(false)
   const [workspaceLabel, setWorkspaceLabel] = useState('')
   const [workspaceChoice, setWorkspaceChoice] = useState<HerdrAgentKind>()
   const [busy, setBusy] = useState(false)
@@ -214,10 +240,68 @@ export function AgentsManageProvider({
     }
   }
 
+  const targetPane = target?.kind === 'pane' ? target.pane : undefined
+  const livePane =
+    targetPane &&
+    scopedState?.snapshot?.panes?.find((pane) => pane.pane_id === targetPane.id)
+  const sleeping = livePane ? livePane.sleeping : targetPane?.sleeping
+
+  const changeSleep = async (pane: AgentPaneModel) => {
+    if (!api || busy) return
+    setBusy(true)
+    setSleepChanging(true)
+    setRecoveryError(undefined)
+    try {
+      if (sleeping) await api.wakeHerdrPane(pane.id)
+      else await api.sleepHerdrPane(pane.id)
+      setTarget(undefined)
+    } catch (reason) {
+      setRecoveryError(t(herdrRecoveryErrorKey(reason)))
+    } finally {
+      setBusy(false)
+      setSleepChanging(false)
+    }
+  }
+
+  const archive = async () => {
+    if (!api || !archiving || busy || !Array.isArray(scopedState?.archive))
+      return
+    const viewedPaneId = paneId ? decodeURIComponent(paneId) : undefined
+    const viewedTabId = scopedState.snapshot?.panes?.find(
+      (pane) => pane.pane_id === viewedPaneId,
+    )?.tab_id
+    const closesViewedTab =
+      viewedPaneId === archiving.id ||
+      (archiving.tabId !== undefined && archiving.tabId === viewedTabId)
+    setBusy(true)
+    setRecoveryError(undefined)
+    try {
+      await api.archiveHerdrPane(archiving.id)
+      if (!currentLocation.current) return
+      herdr.refreshArchive(desktopId)
+      setArchiving(undefined)
+      // Archiving closes every pane in the tab. Don't strand a selected pane,
+      // or send the user back after they've navigated somewhere else.
+      if (closesViewedTab && location === currentLocation.current)
+        navigate(desktopAgentsPath(desktopId), {
+          replace: true,
+          state: { skipHerdrPaneRestore: true },
+        })
+    } catch (reason) {
+      setRecoveryError(t(herdrRecoveryErrorKey(reason)))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Context.Provider
       value={{
-        openPane: (pane) => setTarget({ kind: 'pane', pane }),
+        openPane: (pane) => {
+          if (busy) return
+          setRecoveryError(undefined)
+          setTarget({ kind: 'pane', pane })
+        },
         openWorkspace: (workspace) =>
           setTarget({ kind: 'workspace', workspace }),
         openNewAgentTab: openAgentPicker,
@@ -243,8 +327,14 @@ export function AgentsManageProvider({
           }
           onClose={() => setTarget(undefined)}
         >
+          {recoveryError ? (
+            <p className="error" role="alert">
+              {recoveryError}
+            </p>
+          ) : null}
           <div className="sheet-list">
             <button
+              disabled={busy}
               className="sheet-row"
               onClick={() => {
                 setEditing(
@@ -282,8 +372,43 @@ export function AgentsManageProvider({
                 <span>{t('agents.newAgentTab')}</span>
               </button>
             ) : null}
+            {targetPane && scopedState?.sleepSupported === true ? (
+              <button
+                className="sheet-row"
+                disabled={busy}
+                onClick={() => void changeSleep(targetPane)}
+              >
+                {sleepChanging ? (
+                  <LoaderCircle className="spinner" size={18} />
+                ) : sleeping ? (
+                  <Sun size={18} />
+                ) : (
+                  <Moon size={18} />
+                )}
+                <span>
+                  {sleeping
+                    ? t('agents.recovery.wake')
+                    : t('agents.recovery.sleep')}
+                </span>
+              </button>
+            ) : null}
+            {targetPane && Array.isArray(scopedState?.archive) ? (
+              <button
+                className="sheet-row"
+                disabled={busy}
+                onClick={() => {
+                  setRecoveryError(undefined)
+                  setArchiving(targetPane)
+                  setTarget(undefined)
+                }}
+              >
+                <Archive size={18} />
+                <span>{t('agents.recovery.archive')}</span>
+              </button>
+            ) : null}
             <button
               className="sheet-row danger"
+              disabled={busy}
               onClick={() => {
                 setClosing(target)
                 setTarget(undefined)
@@ -297,6 +422,29 @@ export function AgentsManageProvider({
               </span>
             </button>
           </div>
+        </BottomSheet>
+      ) : null}
+      {archiving ? (
+        <BottomSheet
+          title={t('agents.recovery.archiveConfirmTitle')}
+          onClose={() => setArchiving(undefined)}
+          footer={
+            <button
+              className="danger"
+              disabled={busy}
+              onClick={() => void archive()}
+            >
+              {busy ? <LoaderCircle className="spinner" size={16} /> : null}
+              {t('agents.recovery.archive')}
+            </button>
+          }
+        >
+          <p>{t('agents.recovery.archiveConfirmDescription')}</p>
+          {recoveryError ? (
+            <p className="error" role="alert">
+              {recoveryError}
+            </p>
+          ) : null}
         </BottomSheet>
       ) : null}
       {editing ? (

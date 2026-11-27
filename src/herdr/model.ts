@@ -20,6 +20,7 @@ export interface HerdrPane {
   tab_id?: string
   agent?: string | null
   agent_status?: HerdrAgentStatus
+  sleeping?: boolean
   agent_session?: unknown
   terminal_title_stripped?: string
   title?: string
@@ -44,6 +45,7 @@ export interface AgentPaneModel {
   agent: string
   sessionAgent?: string
   status: HerdrAgentStatus
+  sleeping?: boolean
   title: string
   turnTitle?: string
   cwd?: string
@@ -117,6 +119,7 @@ export function agentListFromSnapshot(
           ? pane.agent_session.agent
           : undefined,
       status: pane.agent_status ?? 'unknown',
+      ...(pane.sleeping === true ? { sleeping: true } : {}),
       cwd: typeof pane.cwd === 'string' ? pane.cwd : undefined,
       title:
         pane.terminal_title_stripped?.trim() ||

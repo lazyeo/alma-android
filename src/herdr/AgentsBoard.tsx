@@ -4,8 +4,9 @@ import {
   LoaderCircle,
   MoreHorizontal,
   Plus,
+  Moon,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { desktopAgentPanePath } from '../desktopRoutes'
 import { useT } from '../i18n'
@@ -33,17 +34,56 @@ export const agentStatusClass = (
     ? status
     : 'unknown'
 
-export function AgentPaneRow({
-  desktopId,
-  pane,
-  selected,
-  compact = false,
-}: {
+interface LivePaneRowProps {
   desktopId: string
   pane: AgentPaneModel
   selected?: boolean
   compact?: boolean
-}) {
+}
+
+interface RecoveryPaneRow {
+  agent: string
+  title: string
+  subtitle: string
+  actionLabel: string
+  onActivate(): void
+  disabled?: boolean
+  pending?: boolean
+  trailingAction?: ReactNode
+}
+
+export function AgentPaneRow(
+  props: LivePaneRowProps | { recovery: RecoveryPaneRow },
+) {
+  if (!('recovery' in props)) return <LiveAgentPaneRow {...props} />
+  const { recovery } = props
+  return (
+    <div className="agent-pane-row-wrap">
+      <AgentPaneRowBody
+        agent={recovery.agent}
+        mark={recovery.agent}
+        title={recovery.title}
+        subtitle={recovery.subtitle}
+        actionLabel={`${recovery.actionLabel}: ${recovery.title}`}
+        onActivate={recovery.onActivate}
+        disabled={recovery.disabled}
+        status={
+          recovery.pending ? (
+            <LoaderCircle className="spinner" size={16} />
+          ) : undefined
+        }
+      />
+      {recovery.trailingAction}
+    </div>
+  )
+}
+
+function LiveAgentPaneRow({
+  desktopId,
+  pane,
+  selected,
+  compact = false,
+}: LivePaneRowProps) {
   const t = useT()
   const navigate = useNavigate()
   const manage = useAgentsManage()
@@ -100,45 +140,36 @@ export function AgentPaneRow({
     pane.turnTitle && pane.turnTitle !== pane.title ? pane.turnTitle : undefined
   return (
     <div className="agent-pane-row-wrap" {...longPress}>
-      <div
-        className={`agent-pane-row${selected ? ' selected' : ''}${compact ? ' compact' : ''}`}
-        role="link"
-        tabIndex={0}
-        aria-current={selected ? 'page' : undefined}
-        onClick={() =>
+      <AgentPaneRowBody
+        agent={pane.agent}
+        mark={pane.sessionAgent ?? pane.agent}
+        title={pane.title}
+        subtitle={turnTitle}
+        changed={changed}
+        compact={compact}
+        selected={selected}
+        onActivate={() =>
           navigate(desktopAgentPanePath(desktopId, pane.id), {
             replace: Boolean(selected || openPaneId),
           })
         }
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault()
-            navigate(desktopAgentPanePath(desktopId, pane.id), {
-              replace: Boolean(selected || openPaneId),
-            })
-          }
-        }}
-      >
-        <span className={`agent-status ${agentStatusClass(pane.status)}`} />
-        <AgentMark
-          agent={pane.sessionAgent ?? pane.agent}
-          small
-          muted={!selected}
-        />
-        <span className="agent-pane-copy">
-          <span className="agent-pane-heading">
-            <strong>{pane.agent}</strong>
-            {changed ? <small>{changed}</small> : null}
+        indicator={
+          pane.sleeping ? (
+            <Moon size={12} aria-label={t('agents.recovery.sleeping')} />
+          ) : (
+            <span className={`agent-status ${agentStatusClass(pane.status)}`} />
+          )
+        }
+        status={
+          <span
+            className={`agent-status-badge ${agentStatusClass(pane.status)}`}
+          >
+            {pane.sleeping
+              ? t('agents.recovery.sleeping')
+              : t(`agents.status.${agentStatusClass(pane.status)}`)}
           </span>
-          <span className="agent-pane-title">{pane.title}</span>
-          {turnTitle ? (
-            <span className="agent-pane-turn-title">{turnTitle}</span>
-          ) : null}
-        </span>
-        <span className={`agent-status-badge ${agentStatusClass(pane.status)}`}>
-          {t(`agents.status.${agentStatusClass(pane.status)}`)}
-        </span>
-      </div>
+        }
+      />
       <button
         className="agent-more-button"
         aria-label={t('agents.tabActions')}
@@ -167,6 +198,66 @@ export function AgentPaneRow({
           </div>
         </aside>
       ) : null}
+    </div>
+  )
+}
+
+function AgentPaneRowBody({
+  agent,
+  mark,
+  title,
+  subtitle,
+  changed,
+  selected,
+  compact,
+  actionLabel,
+  disabled,
+  indicator,
+  status,
+  onActivate,
+}: {
+  agent: string
+  mark: string
+  title: string
+  subtitle?: string
+  changed?: string
+  selected?: boolean
+  compact?: boolean
+  actionLabel?: string
+  disabled?: boolean
+  indicator?: ReactNode
+  status?: ReactNode
+  onActivate(): void
+}) {
+  return (
+    <div
+      className={`agent-pane-row${selected ? ' selected' : ''}${compact ? ' compact' : ''}`}
+      role={actionLabel ? 'button' : 'link'}
+      tabIndex={disabled ? -1 : 0}
+      aria-label={actionLabel}
+      aria-disabled={disabled || undefined}
+      aria-current={selected ? 'page' : undefined}
+      onClick={disabled ? undefined : onActivate}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          if (!disabled) onActivate()
+        }
+      }}
+    >
+      {indicator}
+      <AgentMark agent={mark} small muted={!selected} />
+      <span className="agent-pane-copy">
+        <span className="agent-pane-heading">
+          <strong>{agent}</strong>
+          {changed ? <small>{changed}</small> : null}
+        </span>
+        <span className="agent-pane-title">{title}</span>
+        {subtitle ? (
+          <span className="agent-pane-turn-title">{subtitle}</span>
+        ) : null}
+      </span>
+      {status}
     </div>
   )
 }

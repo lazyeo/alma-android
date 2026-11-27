@@ -1,9 +1,241 @@
 // @vitest-environment jsdom
-import { act, renderHook } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
-import { createNotificationDeduper } from '../notifications'
-import { useHerdrNotificationEvents } from './HerdrProvider'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  createNotificationDeduper,
+  DEFAULT_NOTIFICATION_SETTINGS,
+} from '../notifications'
+import { AlmaApi, type HerdrArchivedChat } from '../relay/almaApi'
+import type { TunnelResponse, TunnelSocket } from '../relay/tunnel'
+import { archivedChat } from './archiveFixtures'
+import {
+  HerdrProvider,
+  useHerdr,
+  useHerdrNotificationEvents,
+} from './HerdrProvider'
 import type { HerdrPane } from './model'
+
+const recoveryPane = {
+  pane_id: 'w1:p1',
+  workspace_id: 'w1',
+  agent: 'claude',
+  agent_status: 'idle',
+}
+const remoteComputer = '0123456789abcdef'
+const remotePrefix = `/api/herdr/computers/${remoteComputer}`
+
+function response(body: unknown, status = 200): TunnelResponse {
+  return {
+    status,
+    headers: {},
+    bytes: async () => new Uint8Array(),
+    text: async () => JSON.stringify(body),
+    json: async <T,>() => body as T,
+  }
+}
+
+function renderRecovery(
+  routes: Record<string, () => TunnelResponse | Promise<TunnelResponse>>,
+) {
+  let receive: Parameters<TunnelSocket['onMessage']>[0] | undefined
+  let close: (() => void) | undefined
+  const fetch = vi.fn(async (path: string) => {
+    const route = path.replace(/^.*\/herdr\//, '')
+    if (routes[path]) return routes[path]()
+    if (route === 'info' || route.endsWith('/info'))
+      return response({ online: true })
+    if (route === 'mutes' || route.endsWith('/mutes'))
+      return response({ workspaces: [] })
+    if (route === 'computers')
+      return response({ computers: [{ id: remoteComputer, state: 'ready' }] })
+    return response({}, 404)
+  })
+  const socket: TunnelSocket = {
+    opened: Promise.resolve(),
+    send: vi.fn(),
+    onMessage: (listener) => {
+      receive = listener
+      return () => {
+        receive = undefined
+      }
+    },
+    onClose: (listener) => {
+      close = listener
+      return () => {
+        close = undefined
+      }
+    },
+    close: vi.fn(),
+  }
+  const api = new AlmaApi({ fetch, openWebSocket: () => socket })
+  const desktop = { id: 'recovery', name: 'Mac', online: true, api }
+  const hook = renderHook(() => useHerdr(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <MemoryRouter
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <HerdrProvider
+          desktops={[desktop]}
+          notificationSettings={DEFAULT_NOTIFICATION_SETTINGS}
+        >
+          {children}
+        </HerdrProvider>
+      </MemoryRouter>
+    ),
+  })
+  return {
+    ...hook,
+    state: () => hook.result.current.byDesktop.recovery,
+    emit: (event: object) => receive?.(JSON.stringify(event)),
+    disconnect: () => close?.(),
+    callsTo: (path: string) =>
+      fetch.mock.calls.filter(([url]) => url === path).length,
+  }
+}
+
+describe('Herdr recovery state', () => {
+  beforeEach(() => localStorage.removeItem('alma.herdr.computer.recovery'))
+
+  it('uses the local snapshot for sleeping state and probes support once', async () => {
+    const view = renderRecovery({
+      '/api/herdr/sleeping': () =>
+        response({ panes: [{ pane_id: recoveryPane.pane_id }] }),
+    })
+    await waitFor(() => expect(view.state().sleepSupported).toBe(true))
+    act(() =>
+      view.emit({ type: 'snapshot', snapshot: { panes: [recoveryPane] } }),
+    )
+    expect(view.state().snapshot?.panes?.[0].sleeping).toBeUndefined()
+    act(() =>
+      view.emit({
+        type: 'snapshot',
+        snapshot: { panes: [{ ...recoveryPane, sleeping: true }] },
+      }),
+    )
+    expect(view.state().snapshot?.panes?.[0].sleeping).toBe(true)
+    expect(view.callsTo('/api/herdr/sleeping')).toBe(1)
+  })
+
+  it('hides unsupported archive and sleep features independently', async () => {
+    const view = renderRecovery({})
+    await waitFor(() => expect(view.state().archive).toBeNull())
+    expect(view.state().archiveError).toBeFalsy()
+    expect(view.state().sleepSupported).toBe(false)
+  })
+
+  it('refreshes archive on events even when the count does not change', async () => {
+    let chat: HerdrArchivedChat = archivedChat
+    const view = renderRecovery({
+      '/api/herdr/archive': () => response({ chats: [chat] }),
+    })
+    await waitFor(() => expect(view.state().archive).toEqual([chat]))
+    act(() => view.emit({ type: 'archived', count: 1 }))
+    chat = { ...chat, title: 'Updated title' }
+    act(() => view.emit({ type: 'archived', count: 1 }))
+    await waitFor(() => expect(view.state().archive).toEqual([chat]))
+  })
+
+  it('keeps the last good archive on a transient error', async () => {
+    let archive = response({ chats: [archivedChat] })
+    const view = renderRecovery({ '/api/herdr/archive': () => archive })
+    await waitFor(() => expect(view.state().archive).toEqual([archivedChat]))
+    archive = response({}, 503)
+    act(() => view.result.current.refreshArchive('recovery'))
+    await waitFor(() => expect(view.state().archiveError).toBe(true))
+    expect(view.state().archive).toEqual([archivedChat])
+    archive = response({ chats: [] })
+    act(() => view.result.current.refreshArchive('recovery'))
+    await waitFor(() => expect(view.state().archive).toEqual([]))
+    expect(view.state().archiveError).toBe(false)
+  })
+
+  it('ignores an older archive response after a newer refresh', async () => {
+    let finish!: (value: TunnelResponse) => void
+    const pending = new Promise<TunnelResponse>((resolve) => {
+      finish = resolve
+    })
+    let archive = pending
+    const view = renderRecovery({ '/api/herdr/archive': () => archive })
+    await waitFor(() => expect(view.callsTo('/api/herdr/archive')).toBe(1))
+    archive = Promise.resolve(response({ chats: [] }))
+    act(() => view.result.current.refreshArchive('recovery'))
+    await waitFor(() => expect(view.state().archive).toEqual([]))
+    await act(async () => finish(response({ chats: [archivedChat] })))
+    expect(view.state().archive).toEqual([])
+  })
+
+  it('retries recovery probes after reconnecting the local socket', async () => {
+    vi.useFakeTimers()
+    try {
+      let archive = response({}, 503)
+      let sleep = response({}, 503)
+      const view = renderRecovery({
+        '/api/herdr/archive': () => archive,
+        '/api/herdr/sleeping': () => sleep,
+      })
+      await act(async () => undefined)
+      expect(view.state().archiveError).toBe(true)
+      expect(view.state().sleepSupported).toBeUndefined()
+      archive = response({ chats: [archivedChat] })
+      sleep = response({ panes: [] })
+      act(() => view.disconnect())
+      await act(() => vi.advanceTimersByTimeAsync(1_000))
+      expect(view.state().archive).toEqual([archivedChat])
+      expect(view.state().sleepSupported).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('renders the remote board before the sleeping list responds', async () => {
+    const view = renderRecovery({
+      [`${remotePrefix}/sleeping`]: () => new Promise(() => undefined),
+      [`${remotePrefix}/workspaces`]: () =>
+        response({
+          workspaces: [{ workspace_id: 'w1', chats: [recoveryPane] }],
+        }),
+    })
+    await act(async () =>
+      view.result.current.selectComputer('recovery', remoteComputer),
+    )
+    expect(view.state().snapshot?.panes?.[0].pane_id).toBe(recoveryPane.pane_id)
+  })
+
+  it('polls sleeping state on the selected remote computer', async () => {
+    vi.useFakeTimers()
+    try {
+      let sleep = response({ panes: [{ pane_id: recoveryPane.pane_id }] })
+      const view = renderRecovery({
+        '/api/herdr/archive': () => response({ chats: [archivedChat] }),
+        [`${remotePrefix}/archive`]: () => response({ chats: [] }),
+        [`${remotePrefix}/sleeping`]: () => sleep,
+        [`${remotePrefix}/workspaces`]: () =>
+          response({
+            workspaces: [{ workspace_id: 'w1', chats: [recoveryPane] }],
+          }),
+      })
+      await act(async () => undefined)
+      expect(view.state().archive).toEqual([archivedChat])
+      await act(async () =>
+        view.result.current.selectComputer('recovery', remoteComputer),
+      )
+      expect(view.state().computerId).toBe(remoteComputer)
+      expect(view.state().archive).toEqual([])
+      expect(view.state().snapshot?.panes?.[0].sleeping).toBe(true)
+      sleep = response({}, 503)
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(view.state().snapshot?.panes?.[0].sleeping).toBe(true)
+      sleep = response({ panes: [] })
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(view.state().snapshot?.panes?.[0].sleeping).toBe(false)
+      expect(view.callsTo(`${remotePrefix}/archive`)).toBeGreaterThan(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
 
 describe('useHerdrNotificationEvents', () => {
   it('includes blocked questions and completed assistant messages', async () => {

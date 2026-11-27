@@ -367,6 +367,41 @@ export class AlmaHttpError extends Error {
   }
 }
 
+/** The desktop archive persists timestamps in milliseconds. */
+export interface HerdrArchivedChat {
+  id: string
+  archived_at: number
+  reason: 'auto' | 'manual'
+  workspace_id: string
+  workspace: string
+  folder: string | null
+  tab: string
+  title: string
+  agent: string
+  session: string
+  cwd: string | null
+  args: readonly string[]
+  last_active_at: number | null
+}
+
+interface HerdrRecoveryFailure {
+  error: { code: string; message: string }
+}
+
+// Resuming an agent can include startup, snapshot convergence and RPC retry.
+const HERDR_RESUME_TIMEOUT_MS = 120_000
+const HERDR_LIST_TIMEOUT_MS = 15_000
+
+function herdrFailureFromBody(body: string | undefined) {
+  try {
+    const error = (JSON.parse(body ?? '') as HerdrRecoveryFailure | null)?.error
+    if (typeof error?.code === 'string') return error
+  } catch {
+    // Older servers can return a plain-text HTTP error.
+  }
+  return undefined
+}
+
 /** Older desktops lack some relay routes; treat those as absent, not broken. */
 export function isUnsupportedEndpoint(error: unknown) {
   return (
@@ -1193,6 +1228,7 @@ export class AlmaApi {
         method: 'POST',
         headers: { 'content-type': mediaType || 'application/octet-stream' },
         rawBody: bytes,
+        timeoutMs: HERDR_RESUME_TIMEOUT_MS,
       })
     } catch (error) {
       if (error instanceof AlmaHttpError && error.status === 415)
@@ -1406,6 +1442,88 @@ export class AlmaApi {
     }
     return herdrAgentKinds
   }
+  async getHerdrArchive() {
+    const result = await this.request<{ chats: HerdrArchivedChat[] }>(
+      this.herdrPath('archive'),
+      { timeoutMs: HERDR_LIST_TIMEOUT_MS },
+    )
+    return result.chats
+  }
+  async getHerdrSleeping() {
+    const result = await this.request<{ panes: { pane_id: string }[] }>(
+      this.herdrPath('sleeping'),
+      { timeoutMs: HERDR_LIST_TIMEOUT_MS },
+    )
+    return result.panes
+  }
+  private async herdrRecoveryRequest<T extends object>(
+    path: string,
+    method: 'POST' | 'DELETE',
+    body?: { pane: string } | { id: string },
+    timeoutMs = HERDR_LIST_TIMEOUT_MS,
+  ): Promise<T> {
+    let response: T | HerdrRecoveryFailure
+    try {
+      response = await this.request<T | HerdrRecoveryFailure>(
+        this.herdrPath(path),
+        { method, body, timeoutMs },
+      )
+    } catch (reason) {
+      if (reason instanceof AlmaHttpError) {
+        const error = herdrFailureFromBody(reason.body)
+        if (error) throw Object.assign(reason, { code: error.code })
+      }
+      throw reason
+    }
+    if ('error' in response) {
+      throw Object.assign(new Error(response.error.message), {
+        code: response.error.code,
+      })
+    }
+    return response
+  }
+  archiveHerdrPane(pane: string) {
+    return this.herdrRecoveryRequest<{ chat: HerdrArchivedChat }>(
+      'archive',
+      'POST',
+      {
+        pane,
+      },
+      HERDR_RESUME_TIMEOUT_MS,
+    )
+  }
+  reopenHerdrArchive(id: string) {
+    return this.herdrRecoveryRequest<{
+      ok: true
+      id: string
+      pane_id: string
+      tab_id: string
+      workspace_id: string
+      workspace: string
+    }>('archive/reopen', 'POST', { id }, HERDR_RESUME_TIMEOUT_MS)
+  }
+  removeHerdrArchive(id: string) {
+    return this.herdrRecoveryRequest<{ ok: boolean }>(
+      `archive/${encodeURIComponent(id)}`,
+      'DELETE',
+    )
+  }
+  sleepHerdrPane(pane: string) {
+    return this.herdrRecoveryRequest<{ ok: true }>(
+      'sleep',
+      'POST',
+      { pane },
+      HERDR_RESUME_TIMEOUT_MS,
+    )
+  }
+  wakeHerdrPane(pane: string) {
+    return this.herdrRecoveryRequest<{ ok: true }>(
+      'wake',
+      'POST',
+      { pane },
+      HERDR_RESUME_TIMEOUT_MS,
+    )
+  }
   getHerdrMutes() {
     return this.request<{ workspaces: string[] }>(this.herdrPath('mutes'))
   }
@@ -1415,13 +1533,18 @@ export class AlmaApi {
       body: { workspace, muted },
     })
   }
-  herdrRpc<T>(method: string, params: Record<string, unknown>) {
+  herdrRpc<T>(
+    method: string,
+    params: Record<string, unknown>,
+    timeoutMs?: number,
+  ) {
     return this.request<{
       result?: T
       error?: { code: string; message: string }
     }>(this.herdrPath('rpc'), {
       method: 'POST',
       body: { method, params },
+      timeoutMs,
     }).then((response) => {
       if (response.error) {
         const error = new Error(response.error.message) as Error & {
@@ -1488,13 +1611,25 @@ export class AlmaApi {
     }
   }
   promptHerdrAgent(paneId: string, text: string) {
-    return this.herdrRpc('agent.prompt', { target: paneId, text })
+    return this.herdrRpc(
+      'agent.prompt',
+      { target: paneId, text },
+      HERDR_RESUME_TIMEOUT_MS,
+    )
   }
   sendHerdrPaneKeys(paneId: string, keys: string[]) {
-    return this.herdrRpc('pane.send_keys', { pane_id: paneId, keys })
+    return this.herdrRpc(
+      'pane.send_keys',
+      { pane_id: paneId, keys },
+      HERDR_RESUME_TIMEOUT_MS,
+    )
   }
   sendHerdrPaneText(paneId: string, text: string) {
-    return this.herdrRpc('pane.send_text', { pane_id: paneId, text })
+    return this.herdrRpc(
+      'pane.send_text',
+      { pane_id: paneId, text },
+      HERDR_RESUME_TIMEOUT_MS,
+    )
   }
   chooseHerdrMenuOption(
     paneId: string,
@@ -1531,6 +1666,7 @@ export class AlmaApi {
         ...(options.lines === undefined ? {} : { lines: options.lines }),
         format,
       },
+      HERDR_LIST_TIMEOUT_MS,
     )
   }
   async getHerdrCommands(

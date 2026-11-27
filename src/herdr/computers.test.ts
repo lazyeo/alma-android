@@ -99,6 +99,14 @@ describe('remote snapshot polling', () => {
     ])
   })
 
+  it('marks sleeping panes from the remote sleeping list', () => {
+    const snapshot = snapshotFromWorkspaces(workspaces, new Set(['w2:p2']))
+    expect(snapshot.panes?.map((pane) => pane.sleeping)).toEqual([false, true])
+    expect(
+      snapshotFromWorkspaces(workspaces).panes?.[1].sleeping,
+    ).toBeUndefined()
+  })
+
   it('ignores malformed rows', () => {
     expect(
       snapshotFromWorkspaces({ workspaces: [null, { chats: [] }] }),

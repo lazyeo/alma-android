@@ -24,6 +24,7 @@ import {
   type StoredPairing,
   type Thread,
 } from '../relay'
+import type { HerdrArchivedChat } from '../relay/almaApi'
 import type { TunnelResponse, TunnelSocket } from '../relay/tunnel'
 import type { ComposerAttachment } from '../screens/attachmentUpload'
 import { saveDraft } from '../screens/threadDrafts'
@@ -1220,6 +1221,137 @@ const almaFixture =
   fixtureMode === 'alma-working'
 const legacyDesktop = fixtureMode === 'legacy'
 const emptyCrystals = fixtureMode === 'empty-crystals'
+const recoveryFixture = fixtureMode === 'herdr-recovery'
+const fixtureArchive: HerdrArchivedChat[] = [
+  {
+    id: 'archived-docs',
+    archived_at: NOW - 60 * 60_000,
+    reason: 'manual',
+    workspace_id: 'w-site',
+    workspace: 'Public documentation',
+    folder: null,
+    tab: 'Docs',
+    title: 'Draft the protocol notes',
+    agent: 'claude',
+    session: 'fixture-docs-session',
+    cwd: null,
+    args: [],
+    last_active_at: NOW - 70 * 60_000,
+  },
+  {
+    id: 'archived-build',
+    archived_at: NOW - 120 * 60_000,
+    reason: 'auto',
+    workspace_id: 'w-mobile',
+    workspace: 'Alma Android foldable experience',
+    folder: null,
+    tab: 'Build',
+    title: 'Verify the Android build',
+    agent: 'codex',
+    session: 'fixture-build-session',
+    cwd: null,
+    args: [],
+    last_active_at: NOW - 140 * 60_000,
+  },
+]
+const fixtureHerdrListeners = new Set<(event: unknown) => void>()
+const fixtureSleeping = new Set(['w2:p1'])
+const fixtureArchivedPanes = new Set<string>()
+function recoverySnapshot() {
+  return {
+    ...herdrSnapshot,
+    panes: herdrSnapshot.panes
+      .filter((pane) => !fixtureArchivedPanes.has(pane.pane_id))
+      .map((pane) => ({
+        ...pane,
+        sleeping: fixtureSleeping.has(pane.pane_id),
+      })),
+  }
+}
+
+function publishFixtureRecovery() {
+  for (const emit of fixtureHerdrListeners) {
+    emit({ type: 'archived', count: fixtureArchive.length })
+    emit({ type: 'snapshot', snapshot: recoverySnapshot() })
+  }
+}
+
+function fixtureRecoveryRoute(method: string, path: string, body?: unknown) {
+  if (!recoveryFixture) return undefined
+  if (path === '/api/herdr/archive' && method === 'GET')
+    return json(200, { settings: {}, chats: [...fixtureArchive] })
+  if (path === '/api/herdr/sleeping' && method === 'GET')
+    return json(200, {
+      panes: [...fixtureSleeping].map((pane_id) => ({ pane_id, asleep: true })),
+    })
+  if (!/^\/api\/herdr\/(archive(?:\/[^/]+)?|sleep|wake)$/.test(path))
+    return undefined
+  const request = JSON.parse(String(body ?? '{}')) as {
+    pane?: string
+    id?: string
+  }
+  if (method === 'POST' && request.pane) {
+    const pane = herdrSnapshot.panes.find(
+      (item) => item.pane_id === request.pane,
+    )
+    if (!pane) return json(200, { error: { code: 'not_found' } })
+    if (path === '/api/herdr/sleep' || path === '/api/herdr/wake') {
+      if (path.endsWith('/sleep')) fixtureSleeping.add(pane.pane_id)
+      else fixtureSleeping.delete(pane.pane_id)
+      publishFixtureRecovery()
+      return json(200, { ok: true })
+    }
+    if (path === '/api/herdr/archive') {
+      const chat: HerdrArchivedChat = {
+        id: pane.pane_id,
+        archived_at: Date.now(),
+        reason: 'manual',
+        workspace_id: pane.workspace_id,
+        workspace:
+          herdrSnapshot.workspaces.find(
+            (item) => item.workspace_id === pane.workspace_id,
+          )?.label ?? '',
+        title: pane.terminal_title_stripped,
+        tab: '',
+        agent: pane.agent,
+        folder: null,
+        session: 'fixture-session',
+        cwd: null,
+        args: [],
+        last_active_at: null,
+      }
+      fixtureArchive.unshift(chat)
+      fixtureArchivedPanes.add(pane.pane_id)
+      fixtureSleeping.delete(pane.pane_id)
+      publishFixtureRecovery()
+      return json(200, { chat })
+    }
+  }
+  if (path === '/api/herdr/archive/reopen' && method === 'POST') {
+    const index = fixtureArchive.findIndex((chat) => chat.id === request.id)
+    if (index < 0) return json(404, { error: { code: 'not_found' } })
+    const [chat] = fixtureArchive.splice(index, 1)
+    fixtureArchivedPanes.delete(chat.id)
+    publishFixtureRecovery()
+    return json(200, {
+      ok: true,
+      pane_id:
+        chat.id === 'archived-docs'
+          ? 'w2:p1'
+          : chat.id === 'archived-build'
+            ? 'w1:p2'
+            : chat.id,
+    })
+  }
+  if (path.startsWith('/api/herdr/archive/') && method === 'DELETE') {
+    const id = decodeURIComponent(path.slice('/api/herdr/archive/'.length))
+    const index = fixtureArchive.findIndex((chat) => chat.id === id)
+    if (index >= 0) fixtureArchive.splice(index, 1)
+    publishFixtureRecovery()
+    return json(200, { ok: index >= 0 })
+  }
+  return undefined
+}
 
 function refsRoute(
   method: string,
@@ -1577,6 +1709,8 @@ function route(method: string, path: string, body?: unknown): TunnelResponse {
     return almaFixture
       ? json(200, { mood: 'content', energy: 7, valence: 6, level: 'awake' })
       : json(404, { error: 'Not found' })
+  const recovery = fixtureRecoveryRoute(method, pathname, body)
+  if (recovery) return recovery
   if (pathname === '/api/herdr/info') {
     if (fixtureMode === 'agents-unsupported')
       return json(404, { error: 'Not found' })
@@ -1651,6 +1785,16 @@ function route(method: string, path: string, body?: unknown): TunnelResponse {
       method?: string
       params?: Record<string, unknown>
     }
+    const inputPane = request.params?.target ?? request.params?.pane_id
+    if (
+      recoveryFixture &&
+      typeof inputPane === 'string' &&
+      (request.method === 'agent.prompt' ||
+        request.method === 'pane.send_text' ||
+        request.method === 'pane.send_keys') &&
+      fixtureSleeping.delete(inputPane)
+    )
+      publishFixtureRecovery()
     if (request.method === 'pane.read')
       return json(200, {
         result: {
@@ -2500,6 +2644,9 @@ const threadEvents = [
 
 function mockSocket(path: string): TunnelSocket {
   const listeners = new Set<(data: string | Uint8Array) => void>()
+  const emit = (event: unknown) => {
+    for (const listener of listeners) listener(JSON.stringify(event))
+  }
   const socket: TunnelSocket = {
     opened: Promise.resolve(),
     send(data) {
@@ -2524,7 +2671,10 @@ function mockSocket(path: string): TunnelSocket {
       return () => listeners.delete(listener)
     },
     onClose: () => () => undefined,
-    close: () => listeners.clear(),
+    close: () => {
+      fixtureHerdrListeners.delete(emit)
+      listeners.clear()
+    },
   }
   if (path === '/ws/threads')
     setTimeout(() => {
@@ -2536,14 +2686,18 @@ function mockSocket(path: string): TunnelSocket {
     path === '/ws/herdr' &&
     fixtureMode !== 'agents-unsupported' &&
     fixtureMode !== 'agents-unreachable'
-  )
+  ) {
+    if (recoveryFixture) fixtureHerdrListeners.add(emit)
     setTimeout(() => {
-      for (const event of [
-        { type: 'herdr', online: true },
-        { type: 'snapshot', snapshot: herdrSnapshot },
-      ])
-        for (const listener of listeners) listener(JSON.stringify(event))
+      emit({ type: 'herdr', online: true })
+      emit({
+        type: 'snapshot',
+        snapshot: recoveryFixture ? recoverySnapshot() : herdrSnapshot,
+      })
+      if (recoveryFixture)
+        emit({ type: 'archived', count: fixtureArchive.length })
     }, 20)
+  }
   if (path.startsWith('/ws/herdr/chat'))
     setTimeout(() => {
       for (const listener of listeners)

@@ -15,6 +15,7 @@ import {
 import { AgentsBoard, AgentsList } from './AgentsBoard'
 import { AgentsState } from './AgentsScreen'
 import { HerdrComputerSwitcher } from './HerdrComputerSwitcher'
+import { HerdrArchive } from './HerdrArchive'
 import { useHerdr } from './HerdrProvider'
 import { AgentsManageProvider, useAgentsManage } from './AgentsManage'
 
@@ -24,8 +25,12 @@ export function AgentsSidebar() {
   // The split layout keeps this sidebar mounted across desktop switches; the
   // key drops A's in-memory workspace pick and open dialogs (which would
   // otherwise act through B's api) instead of carrying them over to B.
+  const computerId = useHerdr().computerFor(decodedDesktopId)
   return (
-    <AgentsManageProvider key={decodedDesktopId} desktopId={decodedDesktopId}>
+    <AgentsManageProvider
+      key={JSON.stringify([decodedDesktopId, computerId])}
+      desktopId={decodedDesktopId}
+    >
       <AgentsSidebarContent desktopId={decodedDesktopId} />
     </AgentsManageProvider>
   )
@@ -41,9 +46,14 @@ function AgentsSidebarContent({
   const manage = useAgentsManage()
   const { paneId } = useParams()
   const selectedPaneId = paneId ? decodeURIComponent(paneId) : undefined
-  const { agents, byDesktop, retry, setWorkspaceMuted } = useHerdr()
-  const workspaces = agents(decodedDesktopId)
-  const state = byDesktop[decodedDesktopId]
+  const { agents, byDesktop, computerFor, retry, setWorkspaceMuted } =
+    useHerdr()
+  const desktopState = byDesktop[decodedDesktopId]
+  const state =
+    desktopState?.computerId === computerFor(decodedDesktopId)
+      ? desktopState
+      : undefined
+  const workspaces = state ? agents(decodedDesktopId) : []
   const [mode, setMode] = useState<AgentsViewMode>(loadAgentsViewMode)
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>()
   const ordered = useMemo(
@@ -134,7 +144,7 @@ function AgentsSidebarContent({
           desktopId={decodedDesktopId}
           onRetry={() => retry(decodedDesktopId)}
         />
-        {mode === 'board' ? (
+        {!state ? null : mode === 'board' ? (
           <AgentsBoard
             desktopId={decodedDesktopId}
             workspaces={ordered}
@@ -159,6 +169,7 @@ function AgentsSidebarContent({
             }
           />
         )}
+        <HerdrArchive desktopId={decodedDesktopId} />
       </div>
     </section>
   )

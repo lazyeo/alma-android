@@ -76,7 +76,7 @@ import { HerdrWorkingBar } from './HerdrWorkingBar'
 import { HerdrSubagentPill, HerdrSubagentsSheet } from './HerdrSubagents'
 import { listSubagents, runningCount } from './subagents'
 import { usePageVisible } from './usePageVisible'
-import { HerdrUploadUnsupportedError } from '../relay/almaApi'
+import { HerdrUploadUnsupportedError, type AlmaApi } from '../relay/almaApi'
 import {
   commandInsertion,
   filterHerdrCommands,
@@ -129,8 +129,6 @@ const statusClass = (
 export { AgentsScreen } from './AgentsScreen'
 
 export function AgentPaneScreen() {
-  const t = useT()
-  const pageVisible = usePageVisible()
   const { desktopId = '', paneId = '' } = useParams()
   const decodedDesktopId = decodeURIComponent(desktopId)
   const decodedPaneId = decodeURIComponent(paneId)
@@ -154,10 +152,39 @@ export function AgentPaneScreen() {
     pinnedComputer !== null
       ? connection.api.forHerdrComputer(pinnedComputer)
       : (apiFor(decodedDesktopId) ?? connection.api)
-  const remote = api.herdrComputer !== undefined
-  const pane = byDesktop[decodedDesktopId]?.snapshot?.panes?.find(
+  // A pinned link can switch the API before its computer's snapshot arrives.
+  // Pane IDs alone are not enough to match that snapshot to the new route.
+  const desktop = byDesktop[decodedDesktopId]
+  const matchingDesktop =
+    desktop?.computerId === api.herdrComputer ? desktop : undefined
+  const pane = matchingDesktop?.snapshot?.panes?.find(
     (item) => item.pane_id === decodedPaneId,
-  ) as HerdrPane | undefined
+  )
+  return (
+    <AgentPaneContent
+      key={JSON.stringify([decodedDesktopId, api.herdrComputer, decodedPaneId])}
+      api={api}
+      decodedPaneId={decodedPaneId}
+      pane={pane}
+      sleepSupported={matchingDesktop?.sleepSupported}
+    />
+  )
+}
+
+function AgentPaneContent({
+  api,
+  decodedPaneId,
+  pane,
+  sleepSupported,
+}: {
+  api: AlmaApi
+  decodedPaneId: string
+  pane?: HerdrPane
+  sleepSupported?: boolean
+}) {
+  const t = useT()
+  const pageVisible = usePageVisible()
+  const remote = api.herdrComputer !== undefined
   const [view, setView] = useState<'chat' | 'terminal'>('chat')
   const [terminalDisplayMode, setTerminalDisplayMode] =
     useState<SnapshotDisplayMode>(loadSnapshotDisplayMode)
@@ -200,6 +227,38 @@ export function AgentPaneScreen() {
   const [keysHidden, setKeysHidden] = useState(loadKeysHidden)
   const [composing, setComposing] = useState(false)
   const [sending, setSending] = useState(false)
+  const [sendingWake, setSendingWake] = useState(false)
+  const [openingWake, setOpeningWake] = useState<'waking' | 'failed' | 'done'>()
+  const observedOnOpen = useRef(false)
+  const paneKnown = pane !== undefined
+  const paneSleeping = pane?.sleeping === true
+  const wakingOnOpen = openingWake === 'waking'
+  const inputBusy = sending || wakingOnOpen
+  const wake = useCallback(async () => {
+    setOpeningWake('waking')
+    try {
+      await api.wakeHerdrPane(decodedPaneId)
+      setOpeningWake('done')
+    } catch {
+      setOpeningWake('failed')
+    }
+  }, [api, decodedPaneId])
+
+  useEffect(() => {
+    if (observedOnOpen.current || !paneKnown) return
+    // The remote board can arrive before the separate sleeping feed.
+    if (sleepSupported === undefined && (remote || paneSleeping)) return
+    if (paneSleeping && sending) return
+    // Use the first matching snapshot, including when it arrives after chat.
+    // Once observed, later sleeps should not immediately wake themselves.
+    observedOnOpen.current = true
+    if (paneSleeping && sleepSupported) void wake()
+  }, [paneKnown, paneSleeping, remote, sending, sleepSupported, wake])
+
+  useEffect(() => {
+    if (paneKnown && !paneSleeping && !wakingOnOpen && openingWake)
+      setOpeningWake(undefined)
+  }, [openingWake, paneKnown, paneSleeping, wakingOnOpen])
   const [error, setError] = useState('')
   const [pendingMenuSend, setPendingMenuSend] = useState<string | null>(null)
   const [subagentSheetOpen, setSubagentSheetOpen] = useState(false)
@@ -659,23 +718,54 @@ export function AgentPaneScreen() {
     composerRef.current?.focus()
   }
 
+  const inputError = (reason: unknown) => {
+    // The tunnel can reject with a DOMException from a different realm.
+    if (
+      reason &&
+      typeof reason === 'object' &&
+      'name' in reason &&
+      (reason.name === 'AbortError' || reason.name === 'TimeoutError')
+    )
+      return t('agents.recovery.sendTimedOut')
+    return reason instanceof Error ? reason.message : t('agents.sendFailed')
+  }
+
+  const beginInput = () => {
+    setSending(true)
+    setError('')
+  }
+  const dispatchingInput = () => {
+    // The input RPC owns wake from here, even if the snapshot arrives late.
+    observedOnOpen.current = true
+    setSendingWake(paneSleeping && sleepSupported !== false)
+  }
+  const finishInput = () => {
+    setSending(false)
+    setSendingWake(false)
+  }
   const send = async (text = draft, skipMenuGuard = false) => {
     const prompt = text.trim()
     const pendingAttachments = view === 'chat' ? attachments : []
     if (
+      wakingOnOpen ||
       (!skipMenuGuard && sending) ||
       composing ||
       (view === 'chat' && !prompt && pendingAttachments.length === 0)
     )
       return
-    setSending(true)
-    setError('')
+    beginInput()
     try {
       if (view === 'terminal') {
+        dispatchingInput()
         if (text) await api.sendHerdrPaneText(decodedPaneId, text)
         await api.sendHerdrPaneKeys(decodedPaneId, [HERDR_KEY_MAP.enter])
       } else {
-        if (!skipMenuGuard && pane?.agent_status !== 'blocked') {
+        // Input itself wakes the pane; a terminal read here cannot wake it.
+        if (
+          !skipMenuGuard &&
+          !paneSleeping &&
+          pane?.agent_status !== 'blocked'
+        ) {
           try {
             const screen = await api.readHerdrPane(decodedPaneId)
             if (
@@ -727,6 +817,7 @@ export function AgentPaneScreen() {
           }
         }
         const herdrPrompt = buildHerdrPrompt(paths, prompt)
+        dispatchingInput()
         if (pane?.agent_status === 'blocked')
           await api.sendHerdrBlockedText(decodedPaneId, herdrPrompt)
         else {
@@ -747,8 +838,9 @@ export function AgentPaneScreen() {
             setView('terminal')
         }
       }
+      if (paneSleeping) setOpeningWake('done')
       if (text === draft) {
-        setDraft('')
+        setDraft((current) => (current === draft ? '' : current))
         revokeAttachmentPreviews(pendingAttachments)
         setAttachments([])
       }
@@ -768,20 +860,18 @@ export function AgentPaneScreen() {
       setError(
         reason instanceof HerdrUploadUnsupportedError
           ? t('composer.attachments.updateDesktop')
-          : reason instanceof Error
-            ? reason.message
-            : t('agents.sendFailed'),
+          : inputError(reason),
       )
     } finally {
-      setSending(false)
+      finishInput()
     }
   }
   const closeMenuAndSend = async () => {
     const text = pendingMenuSend
-    if (text === null) return
-    setSending(true)
-    setError('')
+    if (text === null || inputBusy) return
+    beginInput()
     try {
+      dispatchingInput()
       await api.sendHerdrPaneKeys(decodedPaneId, [HERDR_KEY_MAP.escape])
       await new Promise((resolve) => window.setTimeout(resolve, 350))
       const screen = await api.readHerdrPane(decodedPaneId)
@@ -793,40 +883,38 @@ export function AgentPaneScreen() {
       setPendingMenuSend(null)
       await send(text, true)
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : t('agents.sendFailed'),
-      )
+      setError(inputError(reason))
     } finally {
-      setSending(false)
+      finishInput()
     }
   }
   const choose = async (optionNumber: number) => {
-    setSending(true)
+    if (inputBusy) return
+    beginInput()
     try {
+      dispatchingInput()
       await api.chooseHerdrMenuOption(
         decodedPaneId,
         blockedPrompt?.selectedIndex,
         optionNumber,
       )
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : t('agents.sendFailed'),
-      )
+      setError(inputError(reason))
     } finally {
-      setSending(false)
+      finishInput()
     }
   }
   const sendTerminalKey = async (key: TerminalKey) => {
-    setSending(true)
-    setError('')
+    if (inputBusy) return
+    beginInput()
+    dispatchingInput()
     try {
       await api.sendHerdrPaneKeys(decodedPaneId, [HERDR_KEY_MAP[key]])
+      if (paneSleeping) setOpeningWake('done')
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : t('agents.sendFailed'),
-      )
+      setError(inputError(reason))
     } finally {
-      setSending(false)
+      finishInput()
     }
   }
 
@@ -854,7 +942,13 @@ export function AgentPaneScreen() {
     surface: 'herdr',
     draft: () => composerRef.current?.value ?? draft,
     // send() takes the text itself, so no extra render is needed.
-    onSend: (spoken) => void send(spoken),
+    onSend: (spoken) => {
+      if (inputBusy) {
+        setDraft((current) =>
+          [current.trimEnd(), spoken].filter(Boolean).join('\n\n'),
+        )
+      } else void send(spoken)
+    },
     onInsert: (spoken, at) => {
       const next = dictationInsertion(
         composerRef.current,
@@ -941,7 +1035,7 @@ export function AgentPaneScreen() {
                 {blockedPrompt.options.map((option, index) => (
                   <button
                     className={`chip-button agent-menu-option${index === blockedPrompt.selectedIndex ? ' active' : ''}`}
-                    disabled={sending}
+                    disabled={inputBusy}
                     key={option.number}
                     onClick={() => void choose(option.number)}
                     title={option.label}
@@ -980,7 +1074,7 @@ export function AgentPaneScreen() {
                       <AgentQuestions
                         questions={row.questions}
                         onAnswer={
-                          row.id === answerableId && !sending
+                          row.id === answerableId && !inputBusy
                             ? (label) => void send(label)
                             : undefined
                         }
@@ -1107,12 +1201,39 @@ export function AgentPaneScreen() {
                 </div>
               </div>
               {keysHidden ? null : (
-                <TerminalKeyRow disabled={sending} onKey={sendTerminalKey} />
+                <TerminalKeyRow disabled={inputBusy} onKey={sendTerminalKey} />
               )}
             </div>
           )}
           {error ? <p className="settings-error agent-error">{error}</p> : null}
         </div>
+        {wakingOnOpen || sendingWake ? (
+          <div className="activity-bar agent-working-bar" role="status">
+            {t('agents.recovery.waking')}
+          </div>
+        ) : paneSleeping &&
+          sleepSupported !== false &&
+          openingWake !== 'done' ? (
+          <div className="activity-bar agent-working-bar">
+            <span role="status">
+              {t(
+                openingWake === 'failed'
+                  ? 'agents.recovery.wakeFailed'
+                  : 'agents.recovery.sleeping',
+              )}
+            </span>
+            {openingWake === 'failed' ? (
+              <button
+                type="button"
+                className="chip-button"
+                disabled={inputBusy}
+                onClick={() => void wake()}
+              >
+                {t('agents.recovery.wake')}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         {view === 'chat' &&
         (pane?.agent_status === 'working' || subagents.length > 0) ? (
           <HerdrWorkingBar
@@ -1151,7 +1272,7 @@ export function AgentPaneScreen() {
                 </button>
                 <button
                   className="primary"
-                  disabled={sending}
+                  disabled={inputBusy}
                   onClick={() => void closeMenuAndSend()}
                 >
                   {t('agents.menuCloseAndSend')}
@@ -1327,7 +1448,7 @@ export function AgentPaneScreen() {
             }
             disabled={
               (view === 'chat' && !draft.trim() && attachments.length === 0) ||
-              sending
+              inputBusy
             }
             onMouseDown={(event) => {
               // Keep the keyboard and footer in place until activation.

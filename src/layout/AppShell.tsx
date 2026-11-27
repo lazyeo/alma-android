@@ -373,7 +373,7 @@ function AppShellLayout() {
   const [collapsed, toggleSidebar, setSidebarCollapsed] = useSidebarCollapsed()
   const shellRef = useRef<HTMLDivElement>(null)
   const sidebarSwipe = useSidebarSwipe(shellRef, collapsed, setSidebarCollapsed)
-  const { pathname, search } = useLocation()
+  const { pathname, search, state } = useLocation()
   const navigate = useNavigate()
   const keyboardOpen = useSoftKeyboardOpen()
   const { store } = useDesktops()
@@ -415,11 +415,18 @@ function AppShellLayout() {
   }, [agentsDesktopId, agentsPaneId])
 
   useEffect(() => {
-    if (mode !== 'split' || !agentsDesktopId || agentsPaneId) return
+    // The last viewed pane may still be present in a stale post-archive snapshot.
+    if (
+      mode !== 'split' ||
+      !agentsDesktopId ||
+      agentsPaneId ||
+      state?.skipHerdrPaneRestore
+    )
+      return
     const paneId = resolveLastViewedPane(agentsDesktopId, agentWorkspaces)
     if (paneId)
       navigate(desktopAgentPanePath(agentsDesktopId, paneId), { replace: true })
-  }, [agentWorkspaces, agentsDesktopId, agentsPaneId, mode, navigate])
+  }, [agentWorkspaces, agentsDesktopId, agentsPaneId, mode, navigate, state])
 
   if (screenDetail)
     return (

@@ -69,6 +69,16 @@ describe('agentListFromSnapshot', () => {
     ])
   })
 
+  it('carries the sleeping flag independently of idle status', () => {
+    const workspaces = agentListFromSnapshot({
+      panes: [{ ...snapshot.panes![0], agent_status: 'idle', sleeping: true }],
+    })
+    expect(workspaces[0].panes[0]).toMatchObject({
+      status: 'idle',
+      sleeping: true,
+    })
+  })
+
   it('ignores invalid task titles and caps long ones', () => {
     const longTitle = `  ${'x'.repeat(140)}  `
     const panes = agentListFromSnapshot({

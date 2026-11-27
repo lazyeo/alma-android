@@ -7,10 +7,11 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LanguageProvider } from '../i18n'
 import type { AlmaApi } from '../relay/almaApi'
+import { archivedChat } from './archiveFixtures'
 import { AgentsManageProvider, useAgentsManage } from './AgentsManage'
 import { HerdrProvider } from './HerdrProvider'
 import type { AgentPaneModel, AgentWorkspaceModel } from './model'
@@ -53,6 +54,7 @@ function Harness({
 function renderManage<T extends Partial<AlmaApi>>(
   api: T,
   action: 'pane' | 'workspace' | 'new-agent' | 'new-workspace',
+  path = '/',
 ) {
   const fullApi = {
     getHerdrInfo: vi.fn(async () => ({ online: true })),
@@ -74,7 +76,7 @@ function renderManage<T extends Partial<AlmaApi>>(
   }
   const view = (desktopApi: Partial<AlmaApi>) => (
     <LanguageProvider>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <HerdrProvider
           desktops={[
             {
@@ -86,9 +88,13 @@ function renderManage<T extends Partial<AlmaApi>>(
           ]}
           notificationSettings={{} as never}
         >
-          <AgentsManageProvider desktopId="desktop">
-            <Harness action={action} />
-          </AgentsManageProvider>
+          <Routes>
+            <Route
+              path="/d/:desktopId/agents/:paneId"
+              element={<ManagedActions action={action} />}
+            />
+            <Route path="*" element={<ManagedActions action={action} />} />
+          </Routes>
         </HerdrProvider>
       </MemoryRouter>
     </LanguageProvider>
@@ -99,6 +105,16 @@ function renderManage<T extends Partial<AlmaApi>>(
     replaceApi: (next: Partial<AlmaApi>) =>
       rerender(view({ ...fullApi, ...next })),
   }
+}
+
+function ManagedActions({ action }: Parameters<typeof Harness>[0]) {
+  const location = useLocation()
+  return (
+    <AgentsManageProvider desktopId="desktop">
+      <Harness action={action} />
+      <output>{location.pathname}</output>
+    </AgentsManageProvider>
+  )
 }
 
 afterEach(() => {
@@ -266,7 +282,7 @@ describe('Herdr management sheets', () => {
       'new-agent',
     )
     fireEvent.click(screen.getByRole('button', { name: 'Open actions' }))
-    expect(screen.getByRole('status').textContent).toBe('Loading…')
+    expect(screen.getByText('Loading…').getAttribute('role')).toBe('status')
 
     api.replaceApi({
       getInstalledHerdrAgents: vi.fn(async () => ['pi'] as const),
@@ -329,4 +345,46 @@ describe('Herdr management sheets', () => {
     await waitFor(() => expect(api.herdrCreateWorkspace).toHaveBeenCalled())
     expect(api.herdrStartAgent).not.toHaveBeenCalled()
   })
+})
+
+it('confirms archiving because it closes the tab', async () => {
+  const archiveHerdrPane = vi.fn(async () => ({ chat: archivedChat }))
+  renderManage(
+    { archiveHerdrPane, getHerdrArchive: vi.fn(async () => [archivedChat]) },
+    'pane',
+  )
+  fireEvent.click(screen.getByText('Open actions'))
+  fireEvent.click(await screen.findByRole('button', { name: /archive/i }))
+  expect(archiveHerdrPane).not.toHaveBeenCalled()
+  expect(screen.getByText(/closes the entire tab/i)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /archive/i }))
+  await waitFor(() => expect(archiveHerdrPane).toHaveBeenCalledWith('pane-1'))
+})
+
+it('only exposes manual sleep once the desktop supports it', async () => {
+  const sleepHerdrPane = vi.fn(async () => ({ ok: true as const }))
+  renderManage(
+    { sleepHerdrPane, getHerdrSleeping: vi.fn(async () => []) },
+    'pane',
+  )
+  fireEvent.click(screen.getByText('Open actions'))
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Put agent to sleep' }),
+  )
+  await waitFor(() => expect(sleepHerdrPane).toHaveBeenCalledWith('pane-1'))
+})
+
+it('returns to the agents list after archiving the pane already on screen', async () => {
+  renderManage(
+    {
+      archiveHerdrPane: vi.fn(async () => ({ chat: archivedChat })),
+      getHerdrArchive: vi.fn(async () => [archivedChat]),
+    },
+    'pane',
+    '/d/desktop/agents/pane-1',
+  )
+  fireEvent.click(screen.getByText('Open actions'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Archive chat' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Archive chat' }))
+  expect(await screen.findByText('/d/desktop/agents')).toBeTruthy()
 })

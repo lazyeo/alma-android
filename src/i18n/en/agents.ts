@@ -44,6 +44,41 @@ export const agents = {
     notReady: '{name} (connecting)',
     polled: 'Updates every few seconds — this computer has no live connection.',
   },
+  recovery: {
+    archiveEntry: 'Archived ({count})',
+    archiveTitle: 'Archived chats',
+    archiveEmpty: 'No archived chats.',
+    archiveLoading: 'Loading archived chats…',
+    archiveLoadError: 'Could not load archived chats.',
+    archiveAuto: 'Automatically archived',
+    archiveManual: 'Manually archived',
+    reopen: 'Reopen',
+    remove: 'Remove from archive',
+    removeTitle: 'Remove this archived chat?',
+    removeDescription:
+      'It will no longer be available to reopen from the archive.',
+    archive: 'Archive chat',
+    archiveConfirmTitle: 'Archive this chat?',
+    archiveConfirmDescription:
+      'This closes the entire tab and interrupts anything still running in it. You can reopen the chat from Archived chats.',
+    sleep: 'Put agent to sleep',
+    unsupportedAgent: 'This kind of agent cannot be archived or reopened.',
+    notFound:
+      'This chat is no longer available. Refresh the list and try again.',
+    unavailable: 'Herdr is unavailable on this computer.',
+    noSession: 'This agent does not have a resumable session yet.',
+    busy: 'The agent is still busy and cannot sleep.',
+    unsupported: 'This action is not supported for this chat.',
+    failed: 'Could not complete the Herdr action.',
+    notConfirmed:
+      'Herdr did not confirm the action. Check the chat before trying again.',
+    sleeping: 'Sleeping',
+    waking: 'Waking agent…',
+    wake: 'Wake agent',
+    wakeFailed: 'Could not wake the agent. Try again.',
+    sendTimedOut:
+      'Herdr didn’t confirm delivery. Check the chat before sending again.',
+  },
   setup: {
     missing: 'Herdr isn’t installed on this computer.',
     stopped: 'Herdr isn’t running on this computer.',

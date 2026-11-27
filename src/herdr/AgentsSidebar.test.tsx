@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -136,46 +137,35 @@ describe('AgentsSidebar project selection', () => {
     )
 
     await waitFor(() => expect(onHerdrEvent).toBeTypeOf('function'))
-    onHerdrEvent?.({ type: 'snapshot', snapshot: snapshot() })
-    await waitFor(
-      () =>
-        expect(
-          screen
-            .getByRole('tab', { name: /Project A/ })
-            .getAttribute('aria-selected'),
-        ).toBe('true'),
-      // The first render races the snapshot under full-suite load.
-      { timeout: 5_000 },
-    )
+    await act(async () => {
+      onHerdrEvent?.({ type: 'snapshot', snapshot: snapshot() })
+    })
+    expect(
+      screen
+        .getByRole('tab', { name: /Project A/ })
+        .getAttribute('aria-selected'),
+    ).toBe('true')
 
     fireEvent.click(screen.getByRole('tab', { name: /Project C/ }))
     expect(screen.getByText('Session C')).toBeTruthy()
 
-    onHerdrEvent?.({ type: 'snapshot', snapshot: snapshot() })
-    await waitFor(
-      () =>
-        expect(
-          screen
-            .getByRole('tab', { name: /Project C/ })
-            .getAttribute('aria-selected'),
-        ).toBe('true'),
-      // The first render races the snapshot under full-suite load.
-      { timeout: 5_000 },
-    )
+    await act(async () => {
+      onHerdrEvent?.({ type: 'snapshot', snapshot: snapshot() })
+    })
+    expect(
+      screen
+        .getByRole('tab', { name: /Project C/ })
+        .getAttribute('aria-selected'),
+    ).toBe('true')
     expect(screen.getByText('Session C')).toBeTruthy()
     expect(screen.queryByText('Session A')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Open pane B' }))
-    await waitFor(
-      () =>
-        expect(
-          screen
-            .getByRole('tab', { name: /Project B/ })
-            .getAttribute('aria-selected'),
-        ).toBe('true'),
-      // The first render races the snapshot under full-suite load.
-      { timeout: 5_000 },
-    )
+    expect(
+      screen
+        .getByRole('tab', { name: /Project B/ })
+        .getAttribute('aria-selected'),
+    ).toBe('true')
     expect(screen.getByText('Session B')).toBeTruthy()
   })
 

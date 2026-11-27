@@ -20,6 +20,7 @@ import {
   type NotificationSettings,
 } from '../notifications'
 import { THIS_HERDR_COMPUTER, desktopAgentPanePath } from '../desktopRoutes'
+import { isUnsupportedEndpoint, type HerdrArchivedChat } from '../relay/almaApi'
 import { stripAnsi } from './transcript'
 import {
   agentTurnIdentity,
@@ -52,6 +53,10 @@ export interface DesktopHerdrState {
   online: boolean
   supported: boolean
   snapshot?: HerdrSnapshot
+  /** Undefined until loaded, null when this computer lacks the route. */
+  archive?: HerdrArchivedChat[] | null
+  archiveError?: boolean
+  sleepSupported?: boolean
   mutedWorkspaces: string[]
   error?: string
   /** Another computer this desktop reaches; undefined is the desktop. */
@@ -66,6 +71,7 @@ interface HerdrValue {
   byDesktop: Record<string, DesktopHerdrState>
   agents(desktopId: string): AgentWorkspaceModel[]
   retry(desktopId: string): void
+  refreshArchive(desktopId: string): void
   /**
    * Herdr API of a desktop, pointed at the computer chosen for it; also for
    * rows rendered outside that desktop's connection scope.
@@ -281,6 +287,7 @@ function HerdrDesktopSource({
   settingsRef,
   onState,
   retryToken,
+  archiveRefreshToken,
 }: {
   desktop: HandoffDesktop
   /** `desktop.api`, or that desktop pointed at another computer. */
@@ -294,6 +301,7 @@ function HerdrDesktopSource({
   settingsRef: React.MutableRefObject<NotificationSettings>
   onState(desktopId: string, state: DesktopHerdrState): void
   retryToken: number
+  archiveRefreshToken: number
 }) {
   const [, rerender] = useReducer((tick: number) => tick + 1, 0)
   const activeRef = useRef(active)
@@ -339,12 +347,55 @@ function HerdrDesktopSource({
 
   useEffect(() => notifySnapshot(), [notifySnapshot])
 
+  const archiveRefresh = useRef<() => void>()
+  const lastArchiveRefreshToken = useRef(archiveRefreshToken)
+  const sleepingPaneIds = useRef<ReadonlySet<string>>()
   useEffect(() => {
     let current = true
     publish({ desktopOnline: online, error: undefined })
     if (!online) {
+      archiveRefresh.current = undefined
       publish({ online: false })
       return
+    }
+    let archiveRequest = 0
+    let archivePending = false
+    let lastArchivePoll = -Infinity
+    const refreshArchive = async () => {
+      if (!current) return
+      const request = ++archiveRequest
+      archivePending = true
+      lastArchivePoll = Date.now()
+      try {
+        const archive = await api.getHerdrArchive()
+        if (current && request === archiveRequest)
+          publish({ archive, archiveError: false })
+      } catch (reason) {
+        if (current && request === archiveRequest) {
+          if (isUnsupportedEndpoint(reason))
+            publish({ archive: null, archiveError: false })
+          else publish({ archiveError: true })
+        }
+      } finally {
+        if (request === archiveRequest) archivePending = false
+      }
+    }
+    archiveRefresh.current = refreshArchive
+
+    const readSleeping = async (): Promise<boolean | undefined> => {
+      try {
+        const sleeping = await api.getHerdrSleeping()
+        if (!current) return undefined
+        if (remote)
+          sleepingPaneIds.current = new Set(
+            sleeping.map((pane) => pane.pane_id),
+          )
+        return true
+      } catch (reason) {
+        if (!current || !isUnsupportedEndpoint(reason)) return undefined
+        sleepingPaneIds.current = undefined
+        return false
+      }
     }
     // Setup only matters while Herdr is offline; online Herdr reports
     // misleading phases ("stopped", even "missing" on a legacy socket).
@@ -387,11 +438,43 @@ function HerdrDesktopSource({
       // start an offline Herdr on that computer.
       let timer: ReturnType<typeof setTimeout> | undefined
       let polling = false
+      let sleepPending = false
+      let sleepUnsupported = false
+      let latestWorkspaces: unknown
+      // A slow optional route must not delay the remote board or its poll.
+      const refreshSleeping = async () => {
+        if (sleepPending || sleepUnsupported) return
+        sleepPending = true
+        const sleepSupported = await readSleeping()
+        sleepPending = false
+        if (!current || sleepSupported === undefined) return
+        sleepUnsupported = !sleepSupported
+        publish({
+          sleepSupported,
+          ...(latestWorkspaces !== undefined
+            ? {
+                snapshot: snapshotFromWorkspaces(
+                  latestWorkspaces,
+                  sleepingPaneIds.current,
+                ),
+              }
+            : {}),
+        })
+      }
       const poll = async () => {
         timer = undefined
         if (!current || polling || document.visibilityState !== 'visible')
           return
         polling = true
+        // Archives can change without a pane status change. Recheck at the
+        // idle interval even when the board is polling working agents faster.
+        if (
+          !archivePending &&
+          (lastArchivePoll === -Infinity ||
+            stateRef.current.archive !== null) &&
+          Date.now() - lastArchivePoll >= remotePollDelay(undefined)
+        )
+          void refreshArchive()
         try {
           const info = await api.getHerdrInfo()
           if (!current) return
@@ -399,14 +482,19 @@ function HerdrDesktopSource({
             const setup = await readSetup()
             if (current) publish({ online: false, error: undefined, setup })
           } else {
+            void refreshSleeping()
             const workspaces = await api.getHerdrWorkspaces()
-            if (current)
-              publish({
-                online: true,
-                error: undefined,
-                setup: undefined,
-                snapshot: snapshotFromWorkspaces(workspaces),
-              })
+            if (!current) return
+            latestWorkspaces = workspaces
+            publish({
+              online: true,
+              error: undefined,
+              setup: undefined,
+              snapshot: snapshotFromWorkspaces(
+                workspaces,
+                sleepingPaneIds.current,
+              ),
+            })
           }
         } catch (reason) {
           if (current) publish({ online: false, error: messageOf(reason) })
@@ -433,9 +521,32 @@ function HerdrDesktopSource({
     }
     let socket: ReturnType<typeof api.openJsonSocket> | undefined
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined
+    let sleepRetryTimer: ReturnType<typeof setTimeout> | undefined
+    let probingSleep = false
+    const probeSleep = async () => {
+      if (!current || probingSleep) return
+      if (sleepRetryTimer) clearTimeout(sleepRetryTimer)
+      sleepRetryTimer = undefined
+      probingSleep = true
+      // The socket snapshot remains authoritative for the local panes.
+      const sleepSupported = await readSleeping()
+      probingSleep = false
+      if (!current) return
+      if (sleepSupported !== undefined) publish({ sleepSupported })
+      else if (stateRef.current.sleepSupported === undefined) {
+        sleepRetryTimer = setTimeout(() => {
+          sleepRetryTimer = undefined
+          void probeSleep()
+        }, 10_000)
+      }
+    }
     const connectHub = () => {
       if (!current || socket || reconnectTimer) return
+      void refreshArchive()
+      void probeSleep()
       socket = api.openJsonSocket('/ws/herdr', (event) => {
+        if (!current) return
+        if (event.type === 'archived') void refreshArchive()
         if (event.type === 'herdr') {
           const herdrOnline = event.online === true
           publish({
@@ -484,6 +595,7 @@ function HerdrDesktopSource({
       }
       socket.onClose(reconnect)
       socket.opened.catch((reason) => {
+        if (!current) return
         publish({ online: false, error: messageOf(reason) })
         reconnect()
       })
@@ -492,6 +604,7 @@ function HerdrDesktopSource({
     return () => {
       current = false
       if (reconnectTimer) clearTimeout(reconnectTimer)
+      if (sleepRetryTimer) clearTimeout(sleepRetryTimer)
       socket?.close()
     }
   }, [
@@ -504,6 +617,12 @@ function HerdrDesktopSource({
     retryToken,
     settingsRef,
   ])
+
+  useEffect(() => {
+    const changed = lastArchiveRefreshToken.current !== archiveRefreshToken
+    lastArchiveRefreshToken.current = archiveRefreshToken
+    if (active && changed) archiveRefresh.current?.()
+  }, [active, archiveRefreshToken])
 
   return null
 }
@@ -521,6 +640,9 @@ export function HerdrProvider({
     {},
   )
   const [retryTokens, setRetryTokens] = useState<Record<string, number>>({})
+  const [archiveRefreshTokens, setArchiveRefreshTokens] = useState<
+    Record<string, number>
+  >({})
   // Absent: not loaded yet; null: the desktop has no computers route.
   const [computersByDesktop, setComputersByDesktop] = useState<
     Record<string, HerdrComputer[] | null>
@@ -581,6 +703,12 @@ export function HerdrProvider({
           [desktopId]: (current[desktopId] ?? 0) + 1,
         }))
       },
+      refreshArchive(desktopId) {
+        setArchiveRefreshTokens((current) => ({
+          ...current,
+          [desktopId]: (current[desktopId] ?? 0) + 1,
+        }))
+      },
       async setWorkspaceMuted(desktopId, workspaceId, muted) {
         const desktop = desktops.find((item) => item.id === desktopId)
         if (!desktop) return
@@ -630,6 +758,7 @@ export function HerdrProvider({
               settingsRef={settingsRef}
               onState={onState}
               retryToken={retryTokens[desktop.id] ?? 0}
+              archiveRefreshToken={archiveRefreshTokens[desktop.id] ?? 0}
             />
             {/* Keyed by computer: switching starts from an empty board and
                 fresh notification baselines instead of mixing pane ids. */}
@@ -642,6 +771,7 @@ export function HerdrProvider({
                 settingsRef={settingsRef}
                 onState={onState}
                 retryToken={retryTokens[desktop.id] ?? 0}
+                archiveRefreshToken={archiveRefreshTokens[desktop.id] ?? 0}
               />
             )}
           </Fragment>
