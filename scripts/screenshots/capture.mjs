@@ -895,7 +895,125 @@ async function assertQueueDragShadowContained(page) {
   console.log('queue-drag geometry', JSON.stringify(geometry))
 }
 
+async function assertHitArea(page, selector) {
+  await page.locator(selector).evaluate((button) => {
+    const { x, y, width, height } = button.getBoundingClientRect()
+    for (const dy of [-19.75, 0, 19.75]) {
+      for (const dx of [-19.75, 0, 19.75]) {
+        const hit = document.elementFromPoint(
+          x + width / 2 + dx,
+          y + height / 2 + dy,
+        )
+        if (!button.contains(hit))
+          throw new Error(
+            `${button.className} missed 40px hit area at ${dx}, ${dy}`,
+          )
+      }
+    }
+  })
+}
+
+async function assertComposerEdgeSend(page, folded) {
+  const text = folded
+    ? 'Line one\nLine two\nSend from the edge'
+    : 'Send from the edge'
+  const editor = page.locator('.composer textarea')
+  await editor.fill(text)
+  if (folded) {
+    // Keep the editor focused while testing the capsule's own Send button.
+    await page.locator('.composer-more').evaluate((button) => button.click())
+    await page.locator('.composer-fold').evaluate(async (fold) => {
+      if (!fold.inert)
+        throw new Error('closing toolbar must be inert immediately')
+      await Promise.all(
+        fold.getAnimations().map((animation) => animation.finished),
+      )
+      if (
+        fold.getBoundingClientRect().height !== 0 ||
+        getComputedStyle(fold).visibility !== 'hidden'
+      )
+        throw new Error(
+          'closed toolbar must not occupy space or respond to touch',
+        )
+    })
+  } else {
+    await assertHitArea(page, '.composer .attach')
+  }
+  await touchSendWithFocus(page, '.composer', '.send', {
+    useFooterEdge: true,
+    holdMouse: !folded,
+  })
+  await page
+    .locator('.message-scroll')
+    .getByText('Send from the edge', { exact: !folded })
+    .waitFor()
+}
+
+async function touchSendWithFocus(
+  page,
+  footerSelector,
+  buttonSelector,
+  { useFooterEdge = false, holdMouse = false } = {},
+) {
+  const footer = page.locator(footerSelector)
+  await assertHitArea(page, `${footerSelector} ${buttonSelector}`)
+  const point = await footer.evaluate(
+    (footer, { buttonSelector, useFooterEdge, holdMouse }) => {
+      const send = footer.querySelector(buttonSelector)
+      const { right, bottom } = (
+        useFooterEdge ? footer : send
+      ).getBoundingClientRect()
+      const inset = holdMouse ? 0.25 : 1
+      const x = right - inset
+      const y = bottom - inset
+      if (!send.contains(document.elementFromPoint(x, y)))
+        throw new Error('bottom-right inset does not belong to Send')
+      // Inspect focus before React handles the click (and dismisses the IME).
+      send.addEventListener(
+        'click',
+        () => {
+          footer.dataset.focusAtSend =
+            document.activeElement === footer.querySelector('textarea')
+              ? 'editor'
+              : 'other'
+        },
+        { once: true },
+      )
+      return { x, y }
+    },
+    { buttonSelector, useFooterEdge, holdMouse },
+  )
+  if (holdMouse) {
+    await page.mouse.move(point.x, point.y)
+    await page.mouse.down()
+    // An active transform used to pull the target away before release.
+    await page.waitForTimeout(200)
+    await page.mouse.up()
+  } else {
+    await touch(page, 'touchStart', point.x, point.y)
+    await touch(page, 'touchEnd', point.x, point.y)
+  }
+  await page.waitForFunction(
+    (selector) =>
+      document.querySelector(selector)?.hasAttribute('data-focus-at-send'),
+    footerSelector,
+  )
+  if ((await footer.getAttribute('data-focus-at-send')) !== 'editor')
+    throw new Error('the editor lost focus before Send activated')
+}
+
 async function assertComposerSpacing(page, kind) {
+  const closedToggle = page.locator('.composer-more[aria-expanded="false"]')
+  if (await closedToggle.count()) {
+    await closedToggle.click()
+    await page
+      .locator('.composer-fold')
+      .evaluate((fold) =>
+        Promise.all(
+          fold.getAnimations().map((animation) => animation.finished),
+        ),
+      )
+  }
   const geometry = await page.evaluate(() => {
     const shell = document.querySelector(
       '.split-start-composer, .composer-shell',
@@ -916,7 +1034,6 @@ async function assertComposerSpacing(page, kind) {
       throw new Error('composer geometry target missing')
     const shellRect = shell.getBoundingClientRect()
     const textareaRect = textarea.getBoundingClientRect()
-    const controlsRect = controls.getBoundingClientRect()
     const attachRect = attach.getBoundingClientRect()
     const sendRect = send.getBoundingClientRect()
     const shellStyle = getComputedStyle(shell)
@@ -924,15 +1041,13 @@ async function assertComposerSpacing(page, kind) {
     const borderRight = Number.parseFloat(shellStyle.borderRightWidth)
     const borderBottom = Number.parseFloat(shellStyle.borderBottomWidth)
     return {
-      bottomGap: shellRect.bottom - borderBottom - controlsRect.bottom,
+      bottomGap: shellRect.bottom - borderBottom - sendRect.bottom,
       leftGap: attachRect.left - (shellRect.left + borderLeft),
       rightGap: shellRect.right - borderRight - sendRect.right,
       textareaTextLeft:
         textareaRect.left +
         Number.parseFloat(getComputedStyle(textarea).paddingLeft),
       attachVisualLeft: attachRect.left,
-      attachHitWidth: attachRect.width + 12,
-      sendHitWidth: sendRect.width + 12,
     }
   })
   if (kind.startsWith('start')) {
@@ -952,10 +1067,8 @@ async function assertComposerSpacing(page, kind) {
     throw new Error(
       `${kind} composer bottom gap wrong: ${JSON.stringify(geometry)}`,
     )
-  if (geometry.attachHitWidth < 40 || geometry.sendHitWidth < 40)
-    throw new Error(
-      `${kind} composer hit target too small: ${JSON.stringify(geometry)}`,
-    )
+  await assertHitArea(page, '.composer .attach')
+  await assertHitArea(page, '.composer .send')
   console.log(`composer-spacing ${kind}`, JSON.stringify(geometry))
   globalThis.__composerSpacing ??= {}
   globalThis.__composerSpacing[kind] = geometry
@@ -2017,9 +2130,13 @@ const shots = [
     file: 'hold-to-stop-composer-thread-phone.png',
     viewport: PHONE,
     route: `${DESKTOP}/t-long`,
+    hasTouch: true,
     ready: '.composer',
     async act(page) {
       await assertComposerSpacing(page, 'thread-phone')
+    },
+    async afterCapture(page) {
+      await assertComposerEdgeSend(page, false)
     },
   },
   {
@@ -2034,10 +2151,15 @@ const shots = [
   {
     file: 'hold-to-stop-composer-thread-two-pane.png',
     viewport: TABLET,
+    reducedMotion: 'no-preference',
     route: `${DESKTOP}/t-long`,
+    hasTouch: true,
     ready: '.composer',
     async act(page) {
       await assertComposerSpacing(page, 'thread-two-pane')
+    },
+    async afterCapture(page) {
+      await assertComposerEdgeSend(page, true)
     },
   },
   {
@@ -2657,6 +2779,7 @@ const shots = [
         node.dispatchEvent(new Event('scroll', { bubbles: true }))
       })
       await page.locator('.latest-jump.above-activity').waitFor()
+      await assertHitArea(page, '.activity-bar-stop')
       const fit = await page.locator('.composer-options').evaluate((node) => ({
         scrollWidth: node.scrollWidth,
         clientWidth: node.clientWidth,
@@ -6121,8 +6244,20 @@ const herdrShots = [
         language: lang,
         ready: '.agent-chat .message',
         safeInsets: true,
+        hasTouch: true,
         async act(page) {
           await assertAgentPaneGeometry(page)
+        },
+        async afterCapture(page) {
+          const editor = page.locator('.agent-composer textarea')
+          await editor.fill('Send from Herdr')
+          await assertHitArea(page, '.agent-working-stop')
+          await assertHitArea(page, '.agent-composer .attach')
+          await touchSendWithFocus(page, '.agent-composer', '.agent-send')
+          await page.waitForFunction(
+            () =>
+              document.querySelector('.agent-composer textarea')?.value === '',
+          )
         },
       },
       ...(lang === 'en'

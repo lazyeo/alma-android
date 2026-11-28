@@ -3367,6 +3367,10 @@ select:focus-visible {
   min-width: 0;
   min-height: 28px;
 }
+/* Leave enough room below the textarea for the top of the toolbar targets. */
+.composer > .composer-controls {
+  padding-top: 2px;
+}
 .composer-options {
   min-width: 0;
   flex: 1 1 auto;
@@ -3439,7 +3443,11 @@ select:focus-visible {
   content: '';
   position: absolute;
   inset: -6px;
-  border-radius: inherit;
+}
+/* Use the outer padding as part of Send, not as a dead strip. */
+.composer .composer-controls > .send::before {
+  inset-inline-end: calc(-1 * var(--composer-pad-x));
+  inset-block-end: calc(-1 * var(--composer-pad-bottom));
 }
 .composer .attach {
   background: transparent;
@@ -7056,6 +7064,18 @@ button:active:not(:disabled),
   transition-duration: var(--dur-press);
   box-shadow: none;
 }
+/* Keep the hit area under the finger until release, including the slop. */
+button:active:not(:disabled):is(
+    .composer .send,
+    .composer .stop,
+    .composer .attach,
+    .activity-bar-stop,
+    .agent-send,
+    .agent-composer .attach,
+    .agent-working-stop
+  ) {
+  transform: none;
+}
 .thread-tabs button:active {
   background: transparent;
   transform: none;
@@ -7227,7 +7247,6 @@ button:active:not(:disabled),
   line-height: var(--leading-normal);
 }
 .split-start-composer {
-  overflow: hidden;
   text-align: left;
   border: var(--border-hairline) solid var(--gray-7);
   border-radius: var(--radius-lg);
@@ -7650,7 +7669,6 @@ button:active:not(:disabled),
   content: '';
   position: absolute;
   inset: -6px;
-  border-radius: inherit;
 }
 .activity-bar-stop:active {
   background: var(--muted);
@@ -7662,6 +7680,9 @@ button:active:not(:disabled),
 }
 .agent-working-bar {
   margin-bottom: 4px;
+}
+.agent-working-bar:has(.agent-working-stop) {
+  height: 40px;
 }
 .agent-subagent-pill {
   position: relative;
@@ -7692,6 +7713,8 @@ button:active:not(:disabled),
   animation: thinking var(--dur-thinking) var(--ease-loop-wave) infinite;
 }
 .agent-working-stop {
+  position: relative;
+  min-width: 40px;
   min-height: 26px;
   display: inline-flex;
   align-items: center;
@@ -7703,6 +7726,11 @@ button:active:not(:disabled),
   color: var(--foreground);
   font: inherit;
   font-weight: var(--weight-medium);
+}
+.agent-working-stop::before {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
 }
 .agent-working-stop svg {
   color: var(--destructive);
@@ -10434,6 +10462,17 @@ dialog:focus,
 .agent-send {
   flex: 0 0 auto;
 }
+.agent-send,
+.agent-composer .attach {
+  position: relative;
+}
+/* The corners of the 40px boxes still count even though the fill is round. */
+.agent-send::before,
+.agent-composer .attach::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
 .agent-command-popover {
   position: absolute;
   z-index: var(--z-menu);
@@ -11525,20 +11564,29 @@ html[data-alma-motion] .alma-shell .persona-message {
   display: grid;
   grid-template-rows: 0fr;
   margin-top: calc(-1 * var(--composer-toolbar-gap));
+  margin-inline: calc(-1 * var(--composer-pad-x));
+  margin-bottom: 0;
   visibility: hidden;
   transition:
     grid-template-rows var(--dur-panel) var(--ease-out),
     margin-top var(--dur-panel) var(--ease-out),
+    margin-bottom var(--dur-panel) var(--ease-out),
     visibility var(--dur-panel) var(--ease-out);
 }
 .composer-fold[data-open='true'] {
   grid-template-rows: 1fr;
   margin-top: 0;
+  margin-bottom: calc(-1 * var(--composer-pad-bottom));
   visibility: visible;
 }
-.composer-fold > .composer-controls {
+/* Clip the animated track, not the padded row: the hit slop stays inside
+   the clip once open, and the track can still shrink to zero when closed. */
+.composer-fold-clip {
   min-height: 0;
   overflow: hidden;
+}
+.composer-fold-clip > .composer-controls {
+  padding: 6px var(--composer-pad-x) var(--composer-pad-bottom);
 }
 @media (prefers-reduced-motion: reduce) {
   .composer[data-open],
@@ -11567,6 +11615,8 @@ html[data-alma-motion] .alma-shell .persona-message {
   transform: rotate(180deg);
 }
 .composer-entry > .send {
+  /* A multiline draft must not leave a dead corner below Send. */
+  align-self: flex-end;
   width: 32px;
   min-width: 32px;
   height: 32px;

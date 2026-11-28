@@ -133,6 +133,46 @@ describe('the collapsible composer', () => {
     expect(attach()).toBeNull()
   })
 
+  it.each(['open', 'folded'])(
+    'keeps the editor focused until Send is clicked in the %s composer',
+    (state) => {
+      const onSend = vi.fn(() => expect(document.activeElement).toBe(box()))
+      renderComposer({ value: 'hi', disabled: false, onSend })
+      box().focus()
+      fireEvent.focus(box())
+      if (state === 'folded')
+        fireEvent.click(screen.getByRole('button', { name: 'Fewer options' }))
+
+      const button = send()!
+      expect(fireEvent.mouseDown(button, { button: 0 })).toBe(false)
+      expect(document.activeElement).toBe(box())
+      expect(onSend).not.toHaveBeenCalled()
+      fireEvent.click(button)
+      expect(onSend).toHaveBeenCalledTimes(1)
+      expect(document.activeElement).not.toBe(box())
+    },
+  )
+
+  it('leaves an IME candidate in the editor until composition ends', () => {
+    const onEnd = vi.fn()
+    const { onSend, rerender } = renderComposer({
+      value: 'ni',
+      disabled: false,
+      textareaProps: { onCompositionEnd: onEnd },
+    })
+    fireEvent.focus(box())
+    fireEvent.compositionStart(box())
+    fireEvent.click(send()!)
+    expect(onSend).not.toHaveBeenCalled()
+    expect(attach()).not.toBeNull()
+
+    rerender({ value: '你' })
+    fireEvent.compositionEnd(box(), { data: '你' })
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    fireEvent.click(send()!)
+    expect(onSend).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps its options open where it does not fold (a new thread)', () => {
     renderComposer({ collapsible: false })
     expect(screen.queryByRole('button', { name: 'More options' })).toBeNull()

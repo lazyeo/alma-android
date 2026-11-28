@@ -36,10 +36,22 @@ describe('shared composer layout', () => {
       /\.composer-fold\[data-open='true'\] \{[^}]*grid-template-rows: 1fr;/s,
     )
     expect(styles).toMatch(
-      /\.composer-fold > \.composer-controls \{[^}]*overflow: hidden;/s,
+      /\.composer-fold-clip \{[^}]*min-height: 0;[^}]*overflow: hidden;/s,
     )
     expect(styles).not.toMatch(
       /\.composer-fold[^{]*\{[^}]*position: (absolute|fixed)/s,
+    )
+  })
+
+  it('reserves the toolbar hit slop inside its animated clip', () => {
+    expect(styles).toMatch(
+      /\.composer-fold \{[^}]*margin-inline: calc\(-1 \* var\(--composer-pad-x\)\);/s,
+    )
+    expect(styles).toMatch(
+      /\.composer-fold-clip > \.composer-controls \{[^}]*padding: 6px var\(--composer-pad-x\) var\(--composer-pad-bottom\);/s,
+    )
+    expect(styles).toMatch(
+      /\.composer \.composer-controls > \.send::before \{[^}]*inset-inline-end: calc\(-1 \* var\(--composer-pad-x\)\);[^}]*inset-block-end: calc\(-1 \* var\(--composer-pad-bottom\)\);/s,
     )
   })
 

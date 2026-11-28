@@ -1,5 +1,11 @@
 import { ArrowUp, Brain, Check, ChevronDown, ListPlus, Zap } from 'lucide-react'
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import type { AlmaModel, ReasoningEffort, Workspace } from '../relay'
 import { haptic } from '../haptics'
 import {
@@ -85,11 +91,14 @@ export function Composer({
   trailing,
   collapsible = false,
   voice,
-  textareaRef,
+  textareaRef: providedTextareaRef,
   onTextareaKeyDown,
   textareaProps,
 }: ComposerProps) {
   const t = useT()
+  const localTextareaRef = useRef<HTMLTextAreaElement>(null)
+  const textareaRef = providedTextareaRef ?? localTextareaRef
+  const composing = useRef(false)
   const [sheet, setSheet] = useState<Sheet>(null)
   const selected = models.find((candidate) => candidate.id === model)
   const groups = useMemo(() => groupModelsByProvider(models), [models])
@@ -110,7 +119,20 @@ export function Composer({
       className={`send${generating ? ' queue-send' : ''}`}
       aria-label={generating ? t('composer.queueFollowUp') : t('composer.send')}
       disabled={disabled || sending}
-      onClick={send}
+      onMouseDown={(event) => {
+        // The default press can blur the editor and move the footer as the
+        // keyboard dismisses. Let the native click activate Send first.
+        if (
+          event.button === 0 &&
+          document.activeElement === textareaRef.current
+        )
+          event.preventDefault()
+      }}
+      onClick={() => {
+        if (composing.current) return
+        send()
+        textareaRef.current?.blur()
+      }}
     >
       <span className="send-icons" aria-hidden="true">
         <ArrowUp {...ICON} className="send-icon-send" />
@@ -188,7 +210,7 @@ export function Composer({
       aria-hidden={open ? undefined : true}
       {...(open ? {} : ({ inert: '' } as Record<string, string>))}
     >
-      {controls}
+      <div className="composer-fold-clip">{controls}</div>
     </div>
   ) : (
     controls
@@ -247,7 +269,16 @@ export function Composer({
                   (event.nativeEvent as InputEvent).isComposing,
                 )
               }
+              onCompositionStart={(event) => {
+                composing.current = true
+                textareaProps?.onCompositionStart?.(event)
+              }}
+              onCompositionEnd={(event) => {
+                composing.current = false
+                textareaProps?.onCompositionEnd?.(event)
+              }}
               onKeyDown={(event) => {
+                if (composing.current) return
                 if (onTextareaKeyDown?.(event) === true) return
                 if (
                   event.key === 'Enter' &&

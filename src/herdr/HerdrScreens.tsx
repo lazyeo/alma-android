@@ -1329,7 +1329,19 @@ export function AgentPaneScreen() {
               (view === 'chat' && !draft.trim() && attachments.length === 0) ||
               sending
             }
-            onClick={() => void send()}
+            onMouseDown={(event) => {
+              // Keep the keyboard and footer in place until activation.
+              if (
+                event.button === 0 &&
+                document.activeElement === composerRef.current
+              )
+                event.preventDefault()
+            }}
+            onClick={() => {
+              if (composing) return
+              void send()
+              composerRef.current?.blur()
+            }}
           >
             {view === 'terminal' ? (
               <CornerDownLeft size={19} />

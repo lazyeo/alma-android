@@ -559,6 +559,45 @@ describe('AgentPaneScreen pane navigation', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
   })
 
+  it('keeps Herdr input focused until Send is clicked', async () => {
+    paneId = 'pane-c'
+    render(<AgentPaneScreen />)
+    await screen.findByText('Pane B transcript')
+
+    const composer = screen.getByRole('textbox', { name: 'agents.message' })
+    composer.focus()
+    fireEvent.change(composer, { target: { value: 'hello' } })
+    const button = screen.getByRole('button', { name: 'agents.send' })
+    expect(fireEvent.mouseDown(button, { button: 0 })).toBe(false)
+    expect(document.activeElement).toBe(composer)
+    expect(api.promptHerdrAgent).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    expect(document.activeElement).not.toBe(composer)
+    await waitFor(() => expect(api.promptHerdrAgent).toHaveBeenCalledTimes(1))
+  })
+
+  it('keeps the Herdr draft focused while an IME candidate is active', async () => {
+    paneId = 'pane-c'
+    render(<AgentPaneScreen />)
+    await screen.findByText('Pane B transcript')
+
+    const composer = screen.getByRole('textbox', { name: 'agents.message' })
+    composer.focus()
+    fireEvent.compositionStart(composer)
+    fireEvent.change(composer, { target: { value: 'ni' } })
+    const button = screen.getByRole('button', { name: 'agents.send' })
+    fireEvent.click(button)
+    expect(document.activeElement).toBe(composer)
+    expect(api.promptHerdrAgent).not.toHaveBeenCalled()
+
+    fireEvent.change(composer, { target: { value: '你' } })
+    fireEvent.compositionEnd(composer, { data: '你' })
+    fireEvent.click(button)
+    await waitFor(() =>
+      expect(api.promptHerdrAgent).toHaveBeenCalledWith('pane-c', '你'),
+    )
+  })
+
   it('blocks chat send while a cursor menu is open and keeps the draft', async () => {
     paneId = 'pane-c'
     api.readHerdrPane.mockResolvedValueOnce({
