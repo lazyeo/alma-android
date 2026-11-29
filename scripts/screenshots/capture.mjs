@@ -913,6 +913,86 @@ async function assertHitArea(page, selector) {
   })
 }
 
+async function assertComposerRadius(page, { open, attachments, multiline }) {
+  const geometry = await page
+    .locator('.thread-detail > .composer-shell')
+    .evaluate(
+      async (shell, expected) => {
+        const composer = shell.querySelector('.composer')
+        const editor = composer.querySelector('textarea')
+        const measure = () => {
+          const outerStyle = getComputedStyle(shell)
+          return {
+            open: composer.dataset.open === 'true',
+            attachments: Boolean(composer.querySelector('.attachment-tray')),
+            multiline:
+              editor.clientHeight >
+              parseFloat(getComputedStyle(editor).minHeight),
+            editorHeight: editor.clientHeight,
+            editorWidth: editor.clientWidth,
+            shellHeight: shell.getBoundingClientRect().height,
+            radius: outerStyle.borderTopLeftRadius,
+            capsuleRadius: outerStyle.getPropertyValue('--radius-full').trim(),
+            panelRadius: outerStyle.getPropertyValue('--radius-lg').trim(),
+          }
+        }
+        // Resizing and the React update triggered by ResizeObserver may land on
+        // different frames. Wait for both, retaining the final sample on failure.
+        const deadline = performance.now() + 1000
+        let result = measure()
+        while (
+          performance.now() < deadline &&
+          (result.open !== expected.open ||
+            result.attachments !== expected.attachments ||
+            result.multiline !== expected.multiline ||
+            result.radius !==
+              (expected.open || expected.attachments || expected.multiline
+                ? result.panelRadius
+                : result.capsuleRadius))
+        ) {
+          await new Promise((resolve) => requestAnimationFrame(resolve))
+          result = measure()
+        }
+        return result
+      },
+      { open, attachments, multiline },
+    )
+  console.log('composer radius geometry', JSON.stringify(geometry))
+  if (
+    geometry.open !== open ||
+    geometry.attachments !== attachments ||
+    geometry.multiline !== multiline
+  )
+    throw new Error('composer fixture did not reach the requested layout')
+  const expected =
+    open || attachments || multiline
+      ? geometry.panelRadius
+      : geometry.capsuleRadius
+  if (geometry.radius !== expected)
+    throw new Error(
+      `composer radius should be ${expected}, got ${geometry.radius}`,
+    )
+}
+
+async function foldComposer(page) {
+  const toggle = page.locator('.composer-more')
+  if ((await toggle.getAttribute('aria-expanded')) === 'true')
+    await toggle.click()
+}
+
+async function narrowComposerDraft(page) {
+  const editor = page.locator('.composer textarea')
+  // No hard newline; change only the available width after folding.
+  await editor.fill('This draft wraps on a narrow phone.')
+  await foldComposer(page)
+  await assertComposerRadius(page, {
+    open: false,
+    attachments: false,
+    multiline: false,
+  })
+  await page.setViewportSize({ width: 320, height: 800 })
+}
+
 async function assertComposerEdgeSend(page, folded) {
   const text = folded
     ? 'Line one\nLine two\nSend from the edge'
@@ -2124,6 +2204,80 @@ const shots = [
       })
       await page.waitForTimeout(90)
       await assertQueueDragShadowContained(page)
+    },
+  },
+  {
+    file: 'composer-radius-attachment.png',
+    viewport: PHONE,
+    route: `${DESKTOP}/t-files`,
+    colorScheme: 'light',
+    ready: '.composer-more',
+    async act(page) {
+      await page.locator('.composer-more').click()
+      await page
+        .locator('input[type="file"][multiple]:not([accept])')
+        .setInputFiles({
+          name: 'review-notes.txt',
+          mimeType: 'text/plain',
+          buffer: Buffer.from('Composer attachment radius fixture'),
+        })
+      await page.locator('.attachment-chip').waitFor()
+      await foldComposer(page)
+      await assertComposerRadius(page, {
+        open: false,
+        attachments: true,
+        multiline: false,
+      })
+    },
+    async afterCapture(page) {
+      await page.locator('.attachment-remove').click()
+      await assertComposerRadius(page, {
+        open: false,
+        attachments: false,
+        multiline: false,
+      })
+    },
+  },
+  {
+    file: 'composer-radius-soft-wrap.png',
+    viewport: { width: 500, height: 800 },
+    route: `${DESKTOP}/t-files`,
+    colorScheme: 'light',
+    ready: '.composer-more',
+    async act(page) {
+      await narrowComposerDraft(page)
+      await assertComposerRadius(page, {
+        open: false,
+        attachments: false,
+        multiline: true,
+      })
+    },
+  },
+  {
+    file: 'composer-radius-restored.png',
+    viewport: { width: 500, height: 800 },
+    route: `${DESKTOP}/t-files`,
+    colorScheme: 'light',
+    ready: '.composer-more',
+    async act(page) {
+      await narrowComposerDraft(page)
+      await assertComposerRadius(page, {
+        open: false,
+        attachments: false,
+        multiline: true,
+      })
+      await page.locator('.composer textarea').fill('Short draft')
+      await assertComposerRadius(page, {
+        open: true,
+        attachments: false,
+        multiline: false,
+      })
+      await foldComposer(page)
+      await assertComposerRadius(page, {
+        open: false,
+        attachments: false,
+        multiline: false,
+      })
     },
   },
   {

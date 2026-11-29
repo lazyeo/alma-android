@@ -11541,12 +11541,10 @@ html[data-alma-motion] .alma-shell .persona-message {
   min-width: 0;
   border-radius: var(--radius-inner-composer);
 }
-/* A thread's composer at rest: one capsule (the shell, when the composer is
-   all it holds), the options arrow on its left, Send on its right once
-   there is something to send. Open, the options row (with Send) sits below
-   the text, the composer's usual layout. */
-.composer-shell:has(> .composer[data-open='false']):not(
-    :has(> :not(.composer))
+/* Only a folded single-line draft without attachments or other panels is
+   a capsule. Taller layouts keep the shared shell's panel radius. */
+.composer-shell:has(> .composer[data-open='false']:not([data-multiline])):not(
+    :has(> :not(.composer), > .composer > .attachment-tray)
   ) {
   border-radius: var(--radius-full);
 }

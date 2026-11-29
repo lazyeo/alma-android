@@ -1,5 +1,6 @@
 import { ArrowUp, Brain, Check, ChevronDown, ListPlus, Zap } from 'lucide-react'
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -108,6 +109,25 @@ export function Composer({
   // typing starts, giving back the usual layout.
   const [open, setOpen] = useState(false)
   const folds = collapsible && !expanded
+  const [multiline, setMultiline] = useState(false)
+  useEffect(() => {
+    const textarea = textareaRef.current
+    if (!folds || !textarea || typeof ResizeObserver === 'undefined') return
+    // Observe the autosized textarea: a width change can wrap the same draft
+    // without an input event or any change to the toolbar state.
+    const observer = new ResizeObserver(() => {
+      const style = getComputedStyle(textarea)
+      const oneLineHeight = Math.max(
+        parseFloat(style.minHeight),
+        parseFloat(style.lineHeight) +
+          parseFloat(style.paddingTop) +
+          parseFloat(style.paddingBottom),
+      )
+      setMultiline(textarea.clientHeight > oneLineHeight + 1)
+    })
+    observer.observe(textarea)
+    return () => observer.disconnect()
+  }, [folds, textareaRef])
   // Folded, Send rides in the capsule; open, it is back at the row's end.
   const sendInCapsule = folds && !open
   const send = () => {
@@ -220,6 +240,7 @@ export function Composer({
       <div
         className={`composer${expanded ? ' expanded' : ''}`}
         data-open={folds ? open : undefined}
+        data-multiline={folds && multiline ? true : undefined}
       >
         {leading}
         {attachmentTray}

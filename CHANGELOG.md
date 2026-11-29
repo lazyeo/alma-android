@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The Alma screen lists her past conversations (threads that used to be her main conversation) behind a History button in the header; tap one to open it as a normal thread (Alma Desktop 0.4.910 and later) (2026-11-21).
 
+### Fixed
+
+- The folded thread composer keeps its capsule shape for a single line without attachments. Attachments and drafts that wrap now use the regular panel corners.
+
 ## [0.1.11] - 2026-11-26
 
 ### Added
