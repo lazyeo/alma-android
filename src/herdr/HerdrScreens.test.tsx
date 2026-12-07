@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TunnelRequestTimeoutError } from '../relay/tunnel'
 import { AgentPaneScreen } from './HerdrScreens'
 
 let paneId = 'pane-a'
@@ -1256,6 +1257,109 @@ describe('AgentPaneScreen message actions', () => {
 
     fireEvent.click(putBack)
     expect(composer().value).toBe('My own draft\n\nFix the login bug')
+  })
+
+  const confirmRewind = async () => {
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'agents.rewind.sheet.confirm',
+      }),
+    )
+  }
+
+  it('leaves the draft alone after a code-only rewind', async () => {
+    userChat()
+    api.rewindHerdr.mockResolvedValueOnce({
+      ok: true,
+      text: 'Fix the login bug',
+      images: ['shot.png'],
+      conversation: false,
+      code: true,
+    })
+    render(<AgentPaneScreen />)
+    await longPress('Fix the login bug')
+    fireEvent.click(await rewindEntryReady())
+    await confirmRewind()
+
+    expect(await screen.findByText('agents.rewind.done')).toBeTruthy()
+    expect(composer().value).toBe('')
+    expect(
+      screen.queryByRole('button', { name: 'agents.rewind.putBack' }),
+    ).toBeNull()
+  })
+
+  it('reports a lost rewind as done once its point is gone', async () => {
+    userChat()
+    api.rewindHerdr.mockRejectedValueOnce(new TunnelRequestTimeoutError(120))
+    render(<AgentPaneScreen />)
+    await longPress('Fix the login bug')
+    fireEvent.click(await rewindEntryReady())
+    // The second read, after the lost answer, no longer lists the message.
+    rewindPointsBody = {
+      supported: true,
+      conversation: true,
+      code: false,
+      points: [],
+    }
+    await confirmRewind()
+
+    await waitFor(() => expect(composer().value).toBe('Fix the login bug'))
+    expect(screen.getByText('agents.rewind.done')).toBeTruthy()
+    expect(api.getHerdrRewindPoints).toHaveBeenCalledTimes(2)
+    expect(api.rewindHerdr).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a lost rewind unknown while its point is still listed', async () => {
+    userChat()
+    api.rewindHerdr.mockRejectedValueOnce(new TunnelRequestTimeoutError(120))
+    render(<AgentPaneScreen />)
+    await longPress('Fix the login bug')
+    fireEvent.click(await rewindEntryReady())
+    await confirmRewind()
+
+    expect(
+      await screen.findByText('agents.rewind.error.outcomeUnknown'),
+    ).toBeTruthy()
+    expect(api.getHerdrRewindPoints).toHaveBeenCalledTimes(2)
+    expect(composer().value).toBe('')
+    // Only the user, after looking at the chat, may try again.
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'agents.rewind.sheet.confirm',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
+  })
+
+  it('puts the text back on a screen reopened during the rewind', async () => {
+    userChat()
+    let answer: (value: Record<string, unknown>) => void = () => undefined
+    api.rewindHerdr.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+    )
+    const first = render(<AgentPaneScreen />)
+    await longPress('Fix the login bug')
+    fireEvent.click(await rewindEntryReady())
+    await confirmRewind()
+    first.unmount()
+
+    render(<AgentPaneScreen />)
+    await waitFor(() => expect(composer()).toBeTruthy())
+    await act(async () =>
+      answer({
+        ok: true,
+        text: 'Fix the login bug',
+        images: [],
+        conversation: true,
+        code: false,
+      }),
+    )
+
+    await waitFor(() => expect(composer().value).toBe('Fix the login bug'))
+    expect(screen.getByText('agents.rewind.done')).toBeTruthy()
   })
 
   it('reads points again after the session changes', async () => {

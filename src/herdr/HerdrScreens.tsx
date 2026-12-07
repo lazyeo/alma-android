@@ -112,6 +112,7 @@ import {
   parseRewindPreview,
   parseRewindResult,
   rewindCacheKey,
+  rewindErrorKey,
   type RewindFailure,
   type RewindMode,
   type RewindPoint,
@@ -162,8 +163,10 @@ const statusClass = (
  * Rewinds in flight, by computer and pane. Module scope so leaving the chat
  * mid-rewind and coming back still blocks a second one; the desktop merges
  * concurrent rewinds of a pane too, this keeps the menu from offering it.
+ * Each settles with the result, or `undefined` on failure, so a screen
+ * reopened meanwhile can still put the rewound text back.
  */
-const runningRewinds = new Map<string, Promise<void>>()
+const runningRewinds = new Map<string, Promise<RewindResult | undefined>>()
 
 type RewindPointsState = { key: string } & (
   | { status: 'loading' }
@@ -873,13 +876,16 @@ function AgentPaneContent({
     setActionRow(row)
   }, [])
 
-  // Follow the lock of a rewind started before this screen was (re)opened.
+  // Follow a rewind started before this screen was (re)opened. The screen
+  // that started it dropped its answer on unmount, so this one applies it.
   useEffect(() => {
     const running = runningRewinds.get(rewindLockKey)
     if (!running) return
     let current = true
-    void running.then(() => {
-      if (current) setRewindRunning(false)
+    void running.then((result) => {
+      if (!current) return
+      setRewindRunning(false)
+      if (result) finishRewindRef.current(result)
     })
     return () => {
       current = false
@@ -894,12 +900,44 @@ function AgentPaneContent({
     [api, decodedPaneId],
   )
 
+  /**
+   * After a lost answer, look before telling the user anything: a
+   * conversation rewind removes its point, so a point that is gone means it
+   * ran and its text comes from the point. A point still listed may belong to
+   * a rewind still running on the desktop, and a code-only rewind leaves the
+   * points as they were, so both stay unknown.
+   */
+  const verifyRewind = async (
+    point: RewindPoint,
+    mode: RewindMode,
+    error: unknown,
+  ): Promise<RewindResult> => {
+    if (mode === 'code' || rewindErrorKey(error).followUp !== 'verify')
+      throw error
+    const points = await api
+      .getHerdrRewindPoints(decodedPaneId)
+      .then(parseRewindPoints, () => undefined)
+    if (
+      !points?.supported ||
+      points.points.some((candidate) => candidate.id === point.id)
+    )
+      throw error
+    // Whether files were restored is unknown, so claim only the conversation.
+    return {
+      text: point.text,
+      images: point.images ?? [],
+      conversation: true,
+      code: false,
+    }
+  }
+
   const runRewind = (point: RewindPoint, mode: RewindMode) => {
     const request = api
       .rewindHerdr(decodedPaneId, point.id, mode)
       .then(parseRewindResult)
+      .catch((error: unknown) => verifyRewind(point, mode, error))
     const settled = request.then(
-      () => undefined,
+      (result) => result,
       () => undefined,
     )
     const lockKey = rewindLockKey
@@ -913,13 +951,16 @@ function AgentPaneContent({
     return request
   }
 
-  // After an unmount the reopened screen loads the new transcript itself and
-  // the draft is gone, so a late answer is dropped.
+  // After an unmount a reopened screen applies the answer instead (see the
+  // runningRewinds effect), so this one drops it.
   const finishRewind = (result: RewindResult) => {
     if (!mountedRef.current) return
     setRewindTarget(undefined)
     reloadChat()
-    const text = result.text
+    // Only a conversation rewind removes the message; after a code-only one
+    // it is still in the chat, so putting it back would invite a resend.
+    const text = result.conversation ? result.text : ''
+    const images = result.conversation ? result.images.length : 0
     const draftEmpty = !draftRef.current.trim()
     if (text && draftEmpty) {
       draftRef.current = text
@@ -931,12 +972,10 @@ function AgentPaneContent({
         : t('agents.rewind.done')
     setNotice({
       key: Date.now(),
-      message: result.images.length
+      message: images
         ? t('agents.rewind.doneWithImages', {
             done,
-            images: t('agents.rewind.imagesNotRestored', {
-              count: result.images.length,
-            }),
+            images: t('agents.rewind.imagesNotRestored', { count: images }),
           })
         : done,
       // Never overwrite a draft written meanwhile; offer the text instead.
@@ -954,6 +993,8 @@ function AgentPaneContent({
         : {}),
     })
   }
+  const finishRewindRef = useRef(finishRewind)
+  finishRewindRef.current = finishRewind
 
   // The sheet shows the error; this does what it implies for the screen.
   const handleRewindFailure = (failure: RewindFailure) => {
