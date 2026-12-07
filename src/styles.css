@@ -470,13 +470,6 @@ button {
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
-.thread-title-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-}
 .thread-row p,
 .thread-row time {
   font-weight: var(--weight-regular);
@@ -4019,11 +4012,16 @@ html[data-alma-motion] .split-sidebar {
 .thread-copy {
   min-width: 0;
 }
-.thread-copy h2,
-.thread-copy > p:first-of-type {
+/* The title owns its line so a narrow split list still reads it; two lines
+   before the ellipsis keeps row heights bounded. */
+.thread-copy h2 {
+  display: -webkit-box;
+  margin-bottom: 4px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  line-height: var(--leading-tight);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .thread-row .thread-statuses {
   display: flex;
@@ -4567,15 +4565,6 @@ html[data-nav-motion='shared-composer']::view-transition-new(root) {
 }
 .thread-row.selected {
   background: var(--accent-3);
-}
-.thread-title-row h2 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.thread-title-row time {
-  flex-shrink: 0;
-  font-size: var(--text-xs);
 }
 .row-menu {
   min-width: 36px;
@@ -6482,12 +6471,16 @@ button:focus-visible,
   border-bottom: 0;
   border-radius: var(--radius-md);
 }
+/* Time and the status slot end the meta line; the project name yields first. */
 .thread-time-status {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: flex-end;
   gap: 7px;
   min-width: 22px;
+  margin-left: auto;
+  padding-left: 6px;
 }
 .thread-time-status .unread-dot,
 .response-dot {
@@ -6884,9 +6877,9 @@ button:focus-visible,
   width: calc(100% - 8px);
   min-height: 64px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 4px;
   margin: 1px 4px;
   padding: 8px;
   border: 0;
@@ -6902,10 +6895,18 @@ button:focus-visible,
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
 }
+/* Same reading order as thread rows: title (up to two lines), then meta. */
+.project-thread-row > span:first-child {
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: var(--leading-tight);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .project-thread-meta {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 7px;
 }
 /* Rows the lists show only while "Show hidden threads" is on. */

@@ -221,7 +221,11 @@ export function HiddenThreadTag({ kind }: { kind: HiddenThreadKind }) {
   )
 }
 
-/** Two-line row body: title with one status slot, then project and badges. */
+/**
+ * Two-line row body: the title gets the full width (up to two lines) so a
+ * narrow split list stays readable; project, badges, time and the one status
+ * slot share the meta line below.
+ */
 export function ThreadRowContent({
   thread,
   workspaces,
@@ -246,34 +250,7 @@ export function ThreadRowContent({
   const GtdStatusIcon = gtdStatus ? GTD_STATUS_ICON[gtdStatus] : undefined
   return (
     <div className="thread-copy">
-      <div className="thread-title-row">
-        <h2>{thread.title || t('common.untitledThread')}</h2>
-        <span className="thread-time-status">
-          {primaryMark === 'generating' ? (
-            <ThreadSpinner />
-          ) : (
-            <time>{relative(thread.updatedAt ?? thread.createdAt)}</time>
-          )}
-          {primaryMark === 'response' ? (
-            <span
-              className="response-dot"
-              aria-label={t('threads.row.needsResponse')}
-            />
-          ) : gtdStatus && GtdStatusIcon ? (
-            pendingTodoDone ? (
-              <ThreadSpinner label={t('threads.row.markingDone')} />
-            ) : (
-              <GtdStatusIcon
-                className="thread-gtd-mark"
-                size={12}
-                aria-label={gtdStatusLabel(gtdStatus)}
-              />
-            )
-          ) : primaryMark === 'unread' ? (
-            <span className="unread-dot" aria-label={t('threads.row.unread')} />
-          ) : null}
-        </span>
-      </div>
+      <h2>{thread.title || t('common.untitledThread')}</h2>
       <p className="thread-secondary">
         <span className="thread-project">
           {workspaceName(thread.workspaceId, workspaces)}
@@ -307,6 +284,31 @@ export function ThreadRowContent({
               {STATUS_ICON[status.kind]}
             </span>
           ))}
+        <span className="thread-time-status">
+          {primaryMark === 'generating' ? (
+            <ThreadSpinner />
+          ) : (
+            <time>{relative(thread.updatedAt ?? thread.createdAt)}</time>
+          )}
+          {primaryMark === 'response' ? (
+            <span
+              className="response-dot"
+              aria-label={t('threads.row.needsResponse')}
+            />
+          ) : gtdStatus && GtdStatusIcon ? (
+            pendingTodoDone ? (
+              <ThreadSpinner label={t('threads.row.markingDone')} />
+            ) : (
+              <GtdStatusIcon
+                className="thread-gtd-mark"
+                size={12}
+                aria-label={gtdStatusLabel(gtdStatus)}
+              />
+            )
+          ) : primaryMark === 'unread' ? (
+            <span className="unread-dot" aria-label={t('threads.row.unread')} />
+          ) : null}
+        </span>
       </p>
       {detail ? (
         <p className="thread-secondary thread-todo-what">{detail}</p>
@@ -359,7 +361,7 @@ export function ThreadRow({
   )
 }
 
-/** Single-line row used inside project groups and the project card. */
+/** Compact row inside project groups and the project card: title, then time. */
 export function CompactProjectThread({
   thread,
   selected,
