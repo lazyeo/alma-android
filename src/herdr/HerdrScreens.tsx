@@ -52,6 +52,8 @@ import { ImageGalleryProvider } from '../screens/ImageGallery'
 import { RelayImage } from '../screens/RelayImage'
 import { messageText } from '../screens/messageParts'
 import { insertQuote, quotableMessageText } from '../screens/references'
+import { messageShareAction } from '../screens/threadMessageActions'
+import { shareMessageText } from '../nativeBridge'
 import { downscaleImage } from '../screens/imageProcessing'
 import {
   isPendingAttachment,
@@ -1117,11 +1119,29 @@ function AgentPaneContent({
                 placeCaret(caret)
               },
             },
+            // Herdr has no message-level branch or delete route; share only.
+            messageShareAction(t, () => {
+              setActionRow(undefined)
+              void shareText(text)
+            }),
           ]
         : []),
       ...(rewindAction ? [rewindAction] : []),
     ]
   })()
+
+  const shareText = async (text: string) => {
+    try {
+      const shared = await shareMessageText(text)
+      if (shared === 'copied')
+        setNotice({
+          key: Date.now(),
+          message: t('message.actions.copiedInsteadOfShared'),
+        })
+    } catch (reason) {
+      setError(String(reason))
+    }
+  }
 
   const inputError = (reason: unknown) => {
     // The tunnel can reject with a DOMException from a different realm.
