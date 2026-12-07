@@ -6,6 +6,11 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AlmaShell } from './AlmaShell'
 
+const speech = vi.hoisted(() => ({ available: false }))
+vi.mock('../speech/nativeSpeech', () => ({
+  speechAvailable: () => speech.available,
+}))
+
 const styles = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8')
 
 beforeEach(() => {
@@ -18,29 +23,41 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-// The stand-in draws the thread composer at rest, folded. Its arrow points
-// the way the real composer's does: down while folded, turned up by the
-// shared rule only once a composer is open.
-describe('AlmaShell composer arrow', () => {
-  it('points down while folded, as the real composer does', () => {
+// The stand-in draws the thread composer at rest: the folded row of
+// attach, the capsule and the send action, with no options arrow.
+describe('AlmaShell composer', () => {
+  const renderShell = () =>
     render(
       <MemoryRouter>
         <AlmaShell desktopId="d1" backPath="/" />
       </MemoryRouter>,
     )
+
+  it('draws the folded row: attach, then the capsule, then the mic', () => {
+    speech.available = true
+    renderShell()
     const composer = document.querySelector('.composer')
-    expect(composer?.getAttribute('data-open')).toBe('false')
-    const more = document.querySelector('.composer-more')
-    expect(more?.querySelector('.lucide-chevron-down')).not.toBeNull()
-    expect(more?.querySelector('.lucide-chevron-up')).toBeNull()
-    // Not marked open, so the turn-up rule below leaves it pointing down.
-    expect(more?.getAttribute('aria-expanded')).not.toBe('true')
+    expect(composer?.getAttribute('data-folded')).toBe('true')
+    const entry = document.querySelector('.composer-entry')!
+    const [attach, input, action] = [...entry.children]
+    expect(attach.querySelector('.lucide-plus')).not.toBeNull()
+    expect(input.className).toBe('composer-input')
+    expect(input.querySelector('textarea')?.placeholder).toBe(
+      'Hold to talk, tap to type',
+    )
+    expect(action.classList.contains('composer-mic')).toBe(true)
+    expect(document.querySelector('.composer-more')).toBeNull()
   })
 
-  it('turns the arrow up only when the composer is open', () => {
-    expect(styles).toMatch(
-      /\.composer-more\[aria-expanded='true'\] svg \{[^}]*transform: rotate\(180deg\);/s,
-    )
-    expect(styles).not.toMatch(/\.composer-more svg \{[^}]*transform: rotate/s)
+  it('draws a disabled Send where there is no voice input', () => {
+    speech.available = false
+    renderShell()
+    const action = document.querySelector('.composer-entry')!.lastElementChild
+    expect(action?.classList.contains('send')).toBe(true)
+    expect(action?.hasAttribute('disabled')).toBe(true)
+  })
+
+  it('has no options arrow rule left to mirror', () => {
+    expect(styles).not.toContain('.composer-more')
   })
 })

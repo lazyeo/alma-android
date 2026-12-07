@@ -1,4 +1,4 @@
-import { ChevronDown, Copy } from 'lucide-react'
+import { ArrowUp, Copy, Mic, Plus } from 'lucide-react'
 import { Fragment, useMemo, type CSSProperties, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLayoutMode } from '../layout/useLayoutMode'
@@ -280,11 +280,13 @@ export function AlmaShell({
         </div>
       </div>
       <footer className="composer-shell" aria-hidden="true">
-        {/* The thread's composer at rest: one folded capsule (Composer). */}
-        <div className="composer" data-open="false">
+        {/* The thread's composer at rest, folded (Composer): attach, the
+            capsule and the send action. The model chip is left out: the
+            cache knows the model's id, not the name the chip shows. */}
+        <div className="composer" data-folded="true">
           <div className="composer-entry">
-            <span className="quiet-icon-button composer-more">
-              <ChevronDown size={16} strokeWidth={2} />
+            <span className="attach">
+              <Plus size={16} strokeWidth={2} />
             </span>
             <div className="composer-input">
               <textarea
@@ -298,6 +300,15 @@ export function AlmaShell({
                 }
               />
             </div>
+            {speechAvailable() ? (
+              <span className="composer-mic">
+                <Mic size={16} strokeWidth={2} />
+              </span>
+            ) : (
+              <button type="button" className="send" disabled tabIndex={-1}>
+                <ArrowUp size={16} strokeWidth={2} />
+              </button>
+            )}
           </div>
         </div>
       </footer>
