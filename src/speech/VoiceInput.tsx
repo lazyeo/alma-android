@@ -76,6 +76,11 @@ export interface VoiceInput {
    */
   textHold: HoldPointerProps & { 'data-hold-to-talk': true }
   /**
+   * Spread on the mic button: a tap dictates hands-free into the box (the
+   * text lands at the caret and is never sent), a hold talks as on the box.
+   */
+  mic: HoldPointerProps & { onClick(): void }
+  /**
    * A finger rests on the empty box and has not yet held long enough: the
    * capsule (`[data-hold-area]`) shows it charging (`data-charging`).
    */
@@ -123,7 +128,11 @@ export function useVoiceInput(
     onSend: (text) => latest.current.onSend?.(text),
     onInsert: (text, at) => latest.current.onInsert(text, at),
   })
-  const { props: textHold, charging } = useTextHold(
+  const { props: textHold, charging: boxCharging } = useTextHold(
+    talk,
+    () => latest.current.textareaRef?.current,
+  )
+  const { props: mic, charging: micCharging } = useMicHold(
     talk,
     () => latest.current.textareaRef?.current,
   )
@@ -131,7 +140,9 @@ export function useVoiceInput(
 
   return {
     textHold,
-    charging,
+    mic,
+    // Either press fills the capsule: it is what the hold turns into.
+    charging: boxCharging || micCharging,
     hint: t('speech.hold.boxHint'),
     view: (
       <>
@@ -243,6 +254,84 @@ function useTextHold(
   return { props, charging }
 }
 
+/**
+ * The mic button's press: let go before the hold delay and it is a tap,
+ * which dictates (the click follows, also from the keyboard); hold past it
+ * and the hold takes the pointer, as on the text box.
+ */
+function useMicHold(
+  talk: HoldToTalk,
+  area: () => HTMLTextAreaElement | null | undefined,
+): { props: VoiceInput['mic']; charging: boolean } {
+  const latest = useRef({ talk, area })
+  latest.current = { talk, area }
+  const pending = useRef<{ pointerId: number; element: HTMLElement }>()
+  /** A hold just ended on the button: its click is not a tap. */
+  const held = useRef(false)
+  const [charging, setCharging] = useState(false)
+  const press = useMemo(
+    () =>
+      createLongPress(() => {
+        const down = pending.current
+        pending.current = undefined
+        setCharging(false)
+        if (!down || latest.current.talk.busy) return
+        held.current = true
+        const box = latest.current.area()
+        if (box && document.activeElement === box) box.blur()
+        down.element.setPointerCapture?.(down.pointerId)
+        latest.current.talk.begin(down.pointerId)
+      }),
+    [],
+  )
+  useEffect(() => press.cancel, [press])
+  const drop = () => {
+    press.cancel()
+    pending.current = undefined
+    setCharging(false)
+  }
+  const props: VoiceInput['mic'] = {
+    onPointerDown(event) {
+      held.current = false
+      if (event.button > 0 || !event.isPrimary || talk.busy) return
+      pending.current = {
+        pointerId: event.pointerId,
+        element: event.currentTarget,
+      }
+      setCharging(true)
+      press.start(event.clientX, event.clientY)
+    },
+    onPointerMove(event) {
+      if (event.pointerId === pending.current?.pointerId) {
+        press.move(event.clientX, event.clientY)
+        if (!press.pending()) drop()
+      }
+      talk.follow.onPointerMove(event)
+    },
+    onPointerUp(event) {
+      drop()
+      talk.follow.onPointerUp(event)
+    },
+    onPointerCancel(event) {
+      drop()
+      talk.follow.onPointerCancel(event)
+    },
+    onContextMenu(event) {
+      event.preventDefault()
+    },
+    onClick() {
+      if (held.current) {
+        held.current = false
+        return
+      }
+      const box = latest.current.area()
+      if (box && document.activeElement === box) box.blur()
+      latest.current.talk.dictate()
+    },
+  }
+  return { props, charging }
+}
+
 /** The safe-area inset at the bottom, which CSS knows and JS does not. */
 function safeBottom(): number {
   const probe = document.createElement('div')
@@ -263,6 +352,11 @@ interface Hold {
 /** A hold released in the lock area: recording goes on without a finger. */
 interface Locked {
   pressedAt: number
+  /**
+   * Started by a tap on the mic: dictation, whose text always goes into
+   * the composer and is never sent.
+   */
+  dictation?: boolean
 }
 
 /**
@@ -277,6 +371,11 @@ export interface HoldToTalk {
   busy: boolean
   /** Starts a hold for this pointer now (setup sheet when none can run). */
   begin(pointerId: number): void
+  /**
+   * Starts a hands-free dictation now, straight into the locked recording:
+   * its text goes in at the caret, never sent.
+   */
+  dictate(): void
   /** Follows a started hold's pointer: slides, release, system cancel. */
   follow: Pick<
     HoldPointerProps,
@@ -319,12 +418,14 @@ export function useHoldToTalk({
   // Released while still starting: stop as soon as recording begins.
   const stopWhenRecording = useRef(false)
   const safeStopReason = useRef<SafeStop>()
+  /** This recording only ever fills in (a dictation from the mic). */
+  const insertOnly = useRef(false)
   const latest = useRef({ draft, onSend, onInsert, onNotice })
   latest.current = { draft, onSend, onInsert, onNotice }
 
   const deliver = (action: DictationAction, text: string) => {
     const delivery = decideDelivery(
-      canSend ? action : 'insert',
+      canSend && !insertOnly.current ? action : 'insert',
       text,
       latest.current.draft(),
     )
@@ -341,6 +442,7 @@ export function useHoldToTalk({
     stopWhenRecording.current = false
     pendingAction.current = undefined
     safeStopReason.current = undefined
+    insertOnly.current = false
   }
 
   /** Stops into the transcript `outcome` asks for (or waits to). */
@@ -400,17 +502,23 @@ export function useHoldToTalk({
   const latestStopSafely = useRef(stopSafely)
   latestStopSafely.current = stopSafely
 
-  const press = (pointerId: number) => {
+  /** Starts recording for a hold (`pointerId`) or a dictation (none). */
+  const press = (pointerId?: number) => {
     const settings = loadSpeechSettings()
     if (!engineChain(settings).length) {
       setSetupNeeded(true)
       return
     }
+    const dictation = pointerId === undefined
     latest.current.onNotice('')
     setLevels([])
-    setRelease(canSend ? settings.release[surface] : 'insert')
+    insertOnly.current = dictation
+    setRelease(canSend && !dictation ? settings.release[surface] : 'insert')
     setLayout(holdLayout(window.innerWidth, window.innerHeight, safeBottom()))
-    setHold({ pointerId, pressedAt: Date.now(), zone: 'release' })
+    if (dictation) {
+      setNow(Date.now())
+      setLocked({ pressedAt: Date.now(), dictation: true })
+    } else setHold({ pointerId, pressedAt: Date.now(), zone: 'release' })
     stopWhenRecording.current = false
     pendingAction.current = undefined
     void haptic('medium')
@@ -426,7 +534,7 @@ export function useHoldToTalk({
   }
 
   // The other capsule never repeats the release: see capsuleAction.
-  const capsule = capsuleAction(release, canSend)
+  const capsule = capsuleAction(release, canSend && !insertOnly.current)
   const letGo = () => {
     if (hold)
       conclude(
@@ -572,7 +680,7 @@ export function useHoldToTalk({
             locked && !finishing
               ? {
                   elapsedMs,
-                  canSend,
+                  canSend: canSend && !locked.dictation,
                   onSend: () => conclude('release', locked.pressedAt, 'send'),
                   onEdit: () => conclude('edit', locked.pressedAt, 'insert'),
                 }
@@ -606,6 +714,9 @@ export function useHoldToTalk({
     busy,
     begin: (pointerId) => {
       if (!busy) press(pointerId)
+    },
+    dictate: () => {
+      if (!busy) press()
     },
     follow,
     view,

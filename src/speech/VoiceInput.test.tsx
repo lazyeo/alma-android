@@ -92,6 +92,9 @@ function Composer(props: Omit<VoiceInputOptions, 'textareaRef'>) {
         placeholder={voice?.hint ?? 'Message'}
         ref={textareaRef}
       />
+      {voice ? (
+        <button type="button" aria-label="Dictate" {...voice.mic} />
+      ) : null}
       {voice?.view}
     </div>
   )
@@ -1132,5 +1135,79 @@ describe('locked recording', () => {
       expect(fake.speech.cancelRecording).toHaveBeenCalled()
     })
     expect(overlay()).toBeNull()
+  })
+})
+
+describe('mic button', () => {
+  const mic = () => screen.getByRole('button', { name: 'Dictate' })
+  const touchMic = () =>
+    fireEvent.pointerDown(mic(), {
+      button: 0,
+      pointerId: 7,
+      isPrimary: true,
+      clientX: BOX.x,
+      clientY: BOX.y,
+    })
+
+  it('is not offered without the native recorder', () => {
+    fake.available.value = false
+    renderComposer()
+    expect(screen.queryByRole('button', { name: 'Dictate' })).toBeNull()
+  })
+
+  // Dictation, as the old mic button: hands-free, and never sent.
+  it('dictates hands-free on a tap and puts the text at the caret', async () => {
+    const { onSend, onInsert } = renderComposer()
+    touchMic()
+    fireEvent.pointerUp(mic(), { button: 0, pointerId: 7 })
+    fireEvent.click(mic())
+    await waitFor(() => expect(started()).toBe(1))
+    expect(overlay()).not.toBeNull()
+    expect(status()).toBe('Recording hands-free')
+    expect(screen.getByRole('button', { name: 'To text' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
+    heldFor += 5000
+    fireEvent.click(screen.getByRole('button', { name: 'To text' }))
+    await finishWith('dictated words')
+    await waitFor(() =>
+      expect(onInsert).toHaveBeenCalledWith('dictated words', 'caret'),
+    )
+    expect(onSend).not.toHaveBeenCalled()
+    expect(overlay()).toBeNull()
+  })
+
+  it('dictates from the keyboard too (a click without a pointer)', async () => {
+    renderComposer()
+    fireEvent.click(mic())
+    await waitFor(() => expect(started()).toBe(1))
+    expect(status()).toBe('Recording hands-free')
+  })
+
+  it('holds to talk like the box when held, and sends on release', async () => {
+    const { onSend } = renderComposer()
+    touchMic()
+    await waitPastLongPress()
+    await waitFor(() => expect(overlay()).not.toBeNull())
+    expect(status()).toBe('Release to send')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    heldFor += MIN_HOLD_MS
+    fireEvent.pointerUp(mic(), { button: 0, pointerId: 7 })
+    // The click that follows a hold is not a tap.
+    fireEvent.click(mic())
+    await finishWith('held words')
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith('held words'))
+    expect(started()).toBe(1)
+  })
+
+  it('charges the capsule while the mic is held', () => {
+    renderComposer()
+    touchMic()
+    expect(
+      document.querySelector('[data-hold-area]')?.getAttribute('data-charging'),
+    ).toBe('true')
+    fireEvent.pointerUp(mic(), { button: 0, pointerId: 7 })
+    expect(
+      document.querySelector('[data-hold-area]')?.getAttribute('data-charging'),
+    ).toBeNull()
   })
 })
