@@ -290,6 +290,63 @@ A successful response is `{ agent: { type?, description?, finished }, page }`, w
 
 Protocol failures are returned with HTTP 200 as `{ error: { code, message } }`. Verified codes are `pane_not_found`, `subagent_not_found`, and `read_failed`. `subagent_not_found` can be transient immediately after a Task starts because its transcript file has not appeared yet; clients should show a quiet no-transcript state and keep polling. HTTP 404 means the connected desktop predates this route and should be presented as an update-required compatibility state.
 
+### Herdr rewind
+
+Desktop 0.4.1363 and later can rewind a pane's coding agent to before one of the user's messages: its conversation, its files, or both. Like other Herdr routes, all three go through `/api/herdr/computers/<id>/…` for another computer; a computer whose desktop predates rewind answers 404.
+
+```text
+GET  /api/herdr/rewind/points?pane=<pane_id>
+GET  /api/herdr/rewind/preview?pane=<pane_id>&message=<item id>
+POST /api/herdr/rewind
+```
+
+**Verified (desktop 0.4.1555 source and read-only calls).** `points` returns:
+
+```ts
+{
+  supported: boolean        // conversation, or any point has code
+  reason?: string           // pane_not_found, remote, failed, or a transcript error code
+  conversation: boolean     // the agent is claude, codex, pi, omp or agy
+  code: boolean             // the pane's folder has code snapshots
+  agent?: string
+  points: Array<{
+    id: string              // the `kind: "user"` item id from /api/herdr/chat
+    text: string
+    time: string
+    images?: unknown[]      // absent when the message had no images
+    code: boolean           // a code snapshot exists from before this message
+    modes: Array<'both' | 'conversation' | 'code'>
+  }>
+  error?: { code: 'failed', message: string }
+}
+```
+
+Only sent user messages are listed; queued ones are not. For most agents `modes` is the subset of `both` (needs conversation and a snapshot), `conversation`, and `code` (needs a snapshot). agy is different: it always offers `both`, adds `conversation` only when the folder has any snapshot and `code` only when the point has one, and without a snapshot `both` rewinds just the conversation through agy's own `/rewind`. Live reads matched this: agy panes answered `modes: ["both"]` with `code: false`, a Claude pane without snapshots answered `modes: ["conversation"]`, and an unknown pane answered `supported: false, reason: "pane_not_found"`. A missing `pane` is a 400 `{ error: { code: "bad_request" } }`; other failures stay 200 with `supported: false` and `error`.
+
+`preview` returns `{ changes: null | { files, insertions, deletions, paths } }`: what rewinding the files to that point would change, counted between the working tree and the snapshot. `paths` has at most 5 entries. `null` means there is no snapshot, so files would not change. Missing parameters are a 400; other failures are 200 `{ changes: null, error: { code, message } }`. Every live pane read so far answered `null`, so the shape with changes comes from the desktop source only.
+
+**Verified from desktop source; runtime behavior Inferred, not called.** `POST /api/herdr/rewind` takes `{ pane_id, message_id, mode? }`. A missing or unknown `mode` means `both`; a missing `pane_id` or `message_id` is a 400. Concurrent requests for the same pane share one run on the desktop. The desktop wakes a sleeping pane, copies Claude, Codex, pi or omp transcripts into a new session file, restarts the agent on that session, restores files when asked, and reports the new session, so a rewind can take tens of seconds and the chat socket sends `session_changed`. Success is:
+
+```ts
+{ ok: true, text: string, images: unknown[], conversation: boolean, code: boolean, files?: number, session_id?: string }
+```
+
+`text` and `images` are the rewound user message, for putting back in the message box. Whether the POST answer or the `session_changed` frame arrives first has not been observed.
+
+Failures are HTTP 200 `{ error: { code, message } }`, except `herdr_unavailable`, which is a 502:
+
+| Code                                  | Meaning                                                                                              | Phone                                           |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `agent_busy`                          | The agent is working                                                                                 | Asks to stop the agent first and offers Stop    |
+| `no_checkpoint`                       | A code rewind has no snapshot                                                                        | Explains and reads the points again             |
+| `unsupported_agent`                   | This agent cannot rewind its conversation                                                            | Reads the points again                          |
+| `unsupported`                         | A pane on another computer reached through herdr-remote, or agy conversation-only without a snapshot | Explains and hides the entry                    |
+| `pane_not_found`, `message_not_found` | The pane closed or the message is gone                                                               | Reloads the chat and the points                 |
+| `rewind_failed`                       | Restarting or forking the agent failed                                                               | Shows the desktop's message and keeps the draft |
+| `herdr_unavailable` (502)             | Herdr is not running                                                                                 | Shows Herdr as unavailable                      |
+
+The phone offers rewind from a user message's long-press menu only when that message is a point with at least one mode, and hides it without an error for `supported: false`, a 404 or a failed read. It reads points when the menu opens (10-second timeout) and caches them by computer, pane, session and last chat item, clearing the cache on `session_changed` and after a rewind. The POST gets a 120-second timeout and an idempotency key, so a retry after a lost answer runs once. When the outcome stays unknown, the phone reloads the chat and the points instead of sending the POST again.
+
 ### Attachments and previews
 
 **Verified.** Images and generic files use:

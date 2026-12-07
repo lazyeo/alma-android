@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Nothing yet.
+- Herdr chat messages have a long-press menu to copy, select or quote them. On your own messages it can also rewind the agent to before that message: pick code and conversation, conversation only or code only, see which files would change, and confirm. The message text goes back into an empty message box, or a notice offers to put it back. Desktops without rewind (before Alma Desktop 0.4.1363) and agents that cannot rewind just don't show it (2026-12-07).
 
 ## [0.1.12] - 2026-12-07
 
@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The folded thread composer keeps its capsule shape for a single line without attachments. Attachments and drafts that wrap now use the regular panel corners.
 - Skills picked in the desktop composer show as skill chips in user messages instead of a raw `<skillName>` tag; other text in angle brackets, such as `<sha>`, still shows as typed (2026-11-21).
 - Formulas in assistant replies render as on the desktop: inline `$…$` (such as $\omega(\mathbf q)$, $(1/3,0,1/4)$ or $15$, also in table cells) and LaTeX's `\(…\)` and `\[…\]`, which showed as raw text or stray brackets. Money such as "$5 and $10", "$5-$10" or "$1,000" stays plain text, and messages you typed still never render math (2026-11-26).
+
 ## [0.1.11] - 2026-11-26
 
 ### Added
