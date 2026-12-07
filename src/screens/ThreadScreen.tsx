@@ -124,6 +124,13 @@ import { QuickReactions, ReactionChips } from '../messages/ReactionChips'
 import { canReact, parseReactions, withReactions } from './messageReactions'
 import { threadMessageActions } from './threadMessageActions'
 import {
+  abandonBranch,
+  branchKey,
+  branchRequests,
+  shouldOpenBranch,
+  type BranchRequest,
+} from './threadBranch'
+import {
   canEditOnDesktop,
   isMessageEditUnsupported,
   markMessageEditUnsupported,
@@ -797,7 +804,12 @@ function ThreadView({
   }))
   // The message waiting for the delete confirmation.
   const [deleteTarget, setDeleteTarget] = useState<MessageRow>()
-  const branchingRef = useRef(false)
+  // This screen's Branch request, while the desktop works on it.
+  const branchRef = useRef<BranchRequest>()
+  const [branching, setBranching] = useState(false)
+  // Read after the await: where the user is when the branch comes back.
+  const pathnameRef = useRef(location.pathname)
+  pathnameRef.current = location.pathname
   // A short confirmation, such as text copied because sharing was unavailable.
   const [notice, setNotice] = useState('')
   const [editingMessageId, setEditingMessageId] = useState<string>()
@@ -2675,25 +2687,54 @@ function ThreadView({
     setError(t('message.actions.unsupported'))
   }
 
+  // Leaving the thread abandons its branch: the answer must not move the
+  // user from wherever they went meanwhile.
+  useEffect(
+    () => () => {
+      if (branchRef.current) abandonBranch(branchRef.current)
+      branchRef.current = undefined
+    },
+    [pairing.id, threadId],
+  )
+
   async function branchFromMessage(row: MessageRow) {
     setActionRow(undefined)
-    if (branchingRef.current) return
-    branchingRef.current = true
+    // Shown both when it starts and when a reopened screen finds one running.
+    setNotice(t('message.actions.branching'))
+    const request = branchRequests.start(
+      branchKey(pairing.id, threadId),
+      location.pathname,
+    )
+    if (!request) return
+    branchRef.current = request
+    setBranching(true)
     try {
       const branch = await api.branchThread(threadId, row.id)
+      if (!shouldOpenBranch(request, pathnameRef.current)) return
+      setNotice('')
       const path = desktopThreadPath(pairing.id, branch.id)
       navigate(path, threadNavigationOptions(location.pathname, path))
     } catch (branchError) {
       const failure = messageEditFailure(branchError)
-      if (failure.kind === 'unsupported') markEditUnsupported('branch')
-      else
+      if (failure.kind === 'unsupported') {
+        setNotice('')
+        // Recorded for the desktop even after the user has left.
+        if (request.abandoned) markMessageEditUnsupported(pairing.id, 'branch')
+        else markEditUnsupported('branch')
+      } else if (!request.abandoned) {
+        setNotice('')
         setError(
           t('message.actions.branchFailed', {
             reason: failure.reason ?? t('common.tryAgain'),
           }),
         )
+      }
     } finally {
-      branchingRef.current = false
+      branchRequests.finish(request)
+      if (branchRef.current === request) {
+        branchRef.current = undefined
+        setBranching(false)
+      }
     }
   }
 
@@ -3394,6 +3435,7 @@ function ThreadView({
               onEditResend: () => editMessage(actionRow),
               onRetry: () => retryMessage(actionRow),
               canBranch: editSupport.branch && canEditOnDesktop(actionRow),
+              branchPending: branching,
               canShare: Boolean(messageText(actionRow.message.parts).trim()),
               canDelete: editSupport.delete && canEditOnDesktop(actionRow),
               onBranch: () => void branchFromMessage(actionRow),

@@ -121,6 +121,15 @@ describe('threadMessageActions', () => {
     expect(ids({ canDelete: true })).not.toContain('branch')
   })
 
+  it('shows branch as running while a branch of this thread is on its way', () => {
+    const branch = (flags: Overrides) =>
+      build({ canBranch: true, ...flags }).actions.find(
+        (a) => a.id === 'branch',
+      )
+    expect(branch({})?.pending).toBeFalsy()
+    expect(branch({ branchPending: true })?.pending).toBe(true)
+  })
+
   it('leaves out an allowed action whose handler is missing', () => {
     const { actions } = build({ canDelete: true, onDelete: undefined })
     expect(actions.map((a) => a.id)).not.toContain('delete')

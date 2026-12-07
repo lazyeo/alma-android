@@ -54,6 +54,7 @@ export const message = {
       'This desktop does not support this yet. Update Alma on your computer.',
     copiedInsteadOfShared: "Sharing isn't available, so the text was copied.",
     branchFailed: 'Could not branch from this message: {reason}',
+    branching: 'Branching from this message…',
   },
   delete: {
     title: 'Delete message?',

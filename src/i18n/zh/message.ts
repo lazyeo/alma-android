@@ -56,6 +56,7 @@ export const message: CatalogShape<typeof source> = {
     unsupported: '这台电脑上的 Alma 暂不支持此操作，请先更新。',
     copiedInsteadOfShared: '无法分享，已改为复制文本。',
     branchFailed: '无法从这条消息分支：{reason}',
+    branching: '正在从这条消息分支…',
   },
   delete: {
     title: '删除消息？',

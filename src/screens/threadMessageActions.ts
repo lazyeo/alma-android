@@ -56,6 +56,7 @@ export function threadMessageActions({
   isUser,
   retry,
   canBranch,
+  branchPending,
   canShare,
   canDelete,
   onCopy,
@@ -81,6 +82,8 @@ export function threadMessageActions({
   // Optional so hosts that predate these actions stay unchanged; an action is
   // offered only when its flag is true and its handler is given.
   canBranch?: boolean
+  /** A branch of this thread is on its way; the row shows a spinner. */
+  branchPending?: boolean
   canShare?: boolean
   canDelete?: boolean
   onBranch?: () => void
@@ -129,6 +132,7 @@ export function threadMessageActions({
       icon: GitBranch,
       label: t('message.actions.branch'),
       group: 'respond',
+      pending: branchPending,
       onSelect: withHaptic(onBranch),
     })
   actions.push(
