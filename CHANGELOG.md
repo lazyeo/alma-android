@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Herdr chat messages have a long-press menu to copy, select or quote them. On your own messages it can also rewind the agent to before that message: pick code and conversation, conversation only or code only, see which files would change, and confirm. The message text goes back into an empty message box, or a notice offers to put it back. Desktops without rewind (before Alma Desktop 0.4.1363) and agents that cannot rewind just don't show it (2026-12-07).
 
+### Changed
+
+- Typing in a Herdr chat, opening or closing its sheets and switching back from the terminal no longer stall in long conversations: the messages are no longer redrawn each time (2026-12-08).
+
 ## [0.1.12] - 2026-12-07
 
 ### Added
