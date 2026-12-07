@@ -17,6 +17,20 @@ import {
 } from './HerdrProvider'
 import type { HerdrPane } from './model'
 
+// Node 25+ has its own global localStorage, which shadows jsdom's and is
+// undefined unless Node gets a storage file; give these tests a memory store.
+const storedValues = new Map<string, string>()
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: {
+    clear: () => storedValues.clear(),
+    getItem: (key: string) => storedValues.get(key) ?? null,
+    setItem: (key: string, value: string) =>
+      void storedValues.set(key, String(value)),
+    removeItem: (key: string) => void storedValues.delete(key),
+  },
+})
+
 const recoveryPane = {
   pane_id: 'w1:p1',
   workspace_id: 'w1',

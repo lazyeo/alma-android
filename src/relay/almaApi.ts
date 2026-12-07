@@ -1253,7 +1253,6 @@ export class AlmaApi {
         method: 'POST',
         headers: { 'content-type': mediaType || 'application/octet-stream' },
         rawBody: bytes,
-        timeoutMs: HERDR_RESUME_TIMEOUT_MS,
       })
     } catch (error) {
       if (error instanceof AlmaHttpError && error.status === 415)
