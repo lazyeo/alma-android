@@ -9,6 +9,11 @@ export interface MessageAction {
   label: string
   onSelect: () => void
   tone?: 'danger'
+  /**
+   * Actions sharing a group are drawn together; a menu may separate groups.
+   * Hosts that do not group leave it out.
+   */
+  group?: 'respond' | 'text' | 'danger'
   /** The action is running; the row shows a spinner and cannot be pressed again. */
   pending?: boolean
   disabled?: boolean

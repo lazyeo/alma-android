@@ -1,15 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { t } from '../i18n'
-import { threadMessageActions } from './threadMessageActions'
+import {
+  messageShareAction,
+  threadMessageActions,
+} from './threadMessageActions'
 
 const mocks = vi.hoisted(() => ({ haptic: vi.fn() }))
 vi.mock('../haptics', () => ({ haptic: mocks.haptic }))
 
 beforeEach(() => mocks.haptic.mockReset())
 
-function build(
-  overrides: Partial<Parameters<typeof threadMessageActions>[0]> = {},
-) {
+type Overrides = Partial<Parameters<typeof threadMessageActions>[0]>
+
+function build(overrides: Overrides = {}) {
   const handlers = {
     onCopy: vi.fn(),
     onSelectText: vi.fn(),
@@ -17,6 +20,9 @@ function build(
     onMention: vi.fn(),
     onEditResend: vi.fn(),
     onRetry: vi.fn(),
+    onBranch: vi.fn(),
+    onShare: vi.fn(),
+    onDelete: vi.fn(),
   }
   const actions = threadMessageActions({
     t,
@@ -30,62 +36,103 @@ function build(
 }
 
 describe('threadMessageActions', () => {
-  it('offers copy, select, quote and mention for an assistant reply with text', () => {
+  it('offers quote, mention, copy and select for an assistant reply with text', () => {
     const { actions } = build()
     expect(actions.map((a) => a.id)).toEqual([
-      'copy',
-      'select',
       'quote',
       'mention',
+      'copy',
+      'select',
     ])
     expect(actions.map((a) => a.label)).toEqual([
-      'Copy text',
-      'Select text',
       'Quote message',
       'Mention message',
+      'Copy text',
+      'Select text',
     ])
   })
 
   it('leaves out quote when the message has no text', () => {
     const { actions } = build({ hasText: false })
-    expect(actions.map((a) => a.id)).toEqual(['copy', 'select', 'mention'])
+    expect(actions.map((a) => a.id)).toEqual(['mention', 'copy', 'select'])
   })
 
   it('adds edit & resend for the user’s own message', () => {
     const { actions } = build({ isUser: true })
     expect(actions.map((a) => a.id)).toEqual([
-      'copy',
-      'select',
       'quote',
       'mention',
       'editResend',
+      'copy',
+      'select',
     ])
   })
 
-  it('ends with retry or resend, named after the kind of retry', () => {
-    expect(
-      build({ retry: { kind: 'retryReply', messageId: 'm1' } }).actions.at(-1)
-        ?.label,
-    ).toBe('Retry reply')
-    expect(build({ retry: { kind: 'regenerate' } }).actions.at(-1)?.label).toBe(
-      'Retry reply',
-    )
+  it('puts retry or resend in the respond group, named after the kind of retry', () => {
+    const label = (retry: Overrides['retry']) =>
+      build({ retry }).actions.find((a) => a.id === 'retry')?.label
+    expect(label({ kind: 'retryReply', messageId: 'm1' })).toBe('Retry reply')
+    expect(label({ kind: 'regenerate' })).toBe('Retry reply')
     const resend = build({ isUser: true, retry: { kind: 'resend' } }).actions
     expect(resend.map((a) => a.id)).toEqual([
-      'copy',
-      'select',
       'quote',
       'mention',
       'editResend',
       'retry',
+      'copy',
+      'select',
     ])
-    expect(resend.at(-1)?.label).toBe('Resend message')
+    expect(resend.find((a) => a.id === 'retry')?.label).toBe('Resend message')
+  })
+
+  it('orders every action like the desktop app when all are allowed', () => {
+    const { actions } = build({
+      isUser: true,
+      retry: { kind: 'resend' },
+      canBranch: true,
+      canShare: true,
+      canDelete: true,
+    })
+    expect(actions.map((a) => [a.id, a.group])).toEqual([
+      ['quote', 'respond'],
+      ['mention', 'respond'],
+      ['editResend', 'respond'],
+      ['retry', 'respond'],
+      ['branch', 'respond'],
+      ['copy', 'text'],
+      ['select', 'text'],
+      ['share', 'text'],
+      ['delete', 'danger'],
+    ])
+    expect(
+      actions
+        .filter((a) => ['branch', 'share', 'delete'].includes(a.id))
+        .map((a) => a.label),
+    ).toEqual(['Branch from here', 'Share text', 'Delete message'])
+  })
+
+  it('offers each of branch, share and delete only when its flag allows it', () => {
+    const ids = (flags: Overrides) => build(flags).actions.map((a) => a.id)
+    expect(ids({ canBranch: true })).toContain('branch')
+    expect(ids({ canBranch: true })).not.toContain('share')
+    expect(ids({ canShare: true })).toContain('share')
+    expect(ids({ canShare: true })).not.toContain('delete')
+    expect(ids({ canDelete: true }).at(-1)).toBe('delete')
+    expect(ids({ canDelete: true })).not.toContain('branch')
+  })
+
+  it('leaves out an allowed action whose handler is missing', () => {
+    const { actions } = build({ canDelete: true, onDelete: undefined })
+    expect(actions.map((a) => a.id)).not.toContain('delete')
   })
 
   it('runs each handler, with a light haptic on all but select text', () => {
     const { actions, handlers } = build({
       isUser: true,
       retry: { kind: 'resend' },
+      canBranch: true,
+      canShare: true,
+      canDelete: true,
     })
     const byId = Object.fromEntries(actions.map((a) => [a.id, a]))
     const expected = {
@@ -95,6 +142,9 @@ describe('threadMessageActions', () => {
       mention: handlers.onMention,
       editResend: handlers.onEditResend,
       retry: handlers.onRetry,
+      branch: handlers.onBranch,
+      share: handlers.onShare,
+      delete: handlers.onDelete,
     }
     for (const [id, handler] of Object.entries(expected)) {
       mocks.haptic.mockReset()
@@ -105,8 +155,31 @@ describe('threadMessageActions', () => {
     }
   })
 
-  it('never marks a thread action as danger', () => {
-    const { actions } = build({ isUser: true, retry: { kind: 'resend' } })
-    expect(actions.every((a) => a.tone === undefined)).toBe(true)
+  it('marks only delete as danger', () => {
+    const { actions } = build({
+      isUser: true,
+      retry: { kind: 'resend' },
+      canBranch: true,
+      canShare: true,
+      canDelete: true,
+    })
+    expect(actions.filter((a) => a.tone === 'danger').map((a) => a.id)).toEqual(
+      ['delete'],
+    )
+  })
+})
+
+describe('messageShareAction', () => {
+  it('is the same share entry a thread offers, for hosts with their own list', () => {
+    const onShare = vi.fn()
+    const action = messageShareAction(t, onShare)
+    expect(action).toMatchObject({
+      id: 'share',
+      label: 'Share text',
+      group: 'text',
+    })
+    action.onSelect()
+    expect(onShare).toHaveBeenCalledOnce()
+    expect(mocks.haptic).toHaveBeenCalledWith('light')
   })
 })

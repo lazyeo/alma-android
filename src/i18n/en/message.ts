@@ -46,6 +46,21 @@ export const message = {
     editResend: 'Edit & resend',
     retry: 'Retry reply',
     resend: 'Resend message',
+    branch: 'Branch from here',
+    share: 'Share text',
+    delete: 'Delete message',
+    // Shown when the desktop answers 404 "Route not found" (an older Alma).
+    unsupported:
+      'This desktop does not support this yet. Update Alma on your computer.',
+    copiedInsteadOfShared: "Sharing isn't available, so the text was copied.",
+    branchFailed: 'Could not branch from this message: {reason}',
+  },
+  delete: {
+    title: 'Delete message?',
+    body: 'This message will be removed from the thread on your computer too. This cannot be undone.',
+    confirm: 'Delete message',
+    cancel: 'Cancel',
+    failed: 'Could not delete this message: {reason}',
   },
   reactions: {
     label: 'Reactions',

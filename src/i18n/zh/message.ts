@@ -49,6 +49,20 @@ export const message: CatalogShape<typeof source> = {
     editResend: '编辑并重新发送',
     retry: '重新生成回复',
     resend: '重新发送消息',
+    branch: '从这里分支',
+    share: '分享文本',
+    delete: '删除消息',
+    // Shown when the desktop answers 404 "Route not found" (an older Alma).
+    unsupported: '这台电脑上的 Alma 暂不支持此操作，请先更新。',
+    copiedInsteadOfShared: '无法分享，已改为复制文本。',
+    branchFailed: '无法从这条消息分支：{reason}',
+  },
+  delete: {
+    title: '删除消息？',
+    body: '这条消息也会从电脑上的对话中删除，且无法撤销。',
+    confirm: '删除消息',
+    cancel: '取消',
+    failed: '无法删除这条消息：{reason}',
   },
   reactions: {
     label: '表情回应',
