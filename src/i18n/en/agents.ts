@@ -88,6 +88,29 @@ export const agents = {
       'Herdr didn’t confirm delivery. Check the chat before sending again.',
   },
   rewind: {
+    sheet: {
+      title: 'Rewind to before this message',
+      modes: 'What to rewind',
+      previewLoading: 'Checking which files would change…',
+      previewFiles: {
+        one: 'Will restore {count} file',
+        other: 'Will restore {count} files',
+      },
+      previewStats: '{insertions} lines added, {deletions} lines removed',
+      previewMore: {
+        one: 'and {count} more file',
+        other: 'and {count} more files',
+      },
+      previewNone:
+        'There is no code snapshot from before this message, so files won’t change.',
+      previewFailed: 'Couldn’t check which files would change.',
+      explainConversation:
+        'This message and everything after it leave the conversation. Its text goes back into the message box.',
+      explainCode:
+        'Files go back to how they were before this message. The conversation stays as it is.',
+      confirm: 'Rewind',
+      running: 'Rewinding…',
+    },
     mode: {
       both: 'Code and conversation',
       conversation: 'Conversation only',

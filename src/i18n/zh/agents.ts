@@ -82,6 +82,21 @@ export const agents = {
     sendTimedOut: 'Herdr 未确认送达，请先查看对话再重发。',
   },
   rewind: {
+    sheet: {
+      title: '回退到这条消息之前',
+      modes: '回退内容',
+      previewLoading: '正在检查会改动的文件…',
+      previewFiles: { other: '将改回 {count} 个文件' },
+      previewStats: '新增 {insertions} 行，删除 {deletions} 行',
+      previewMore: { other: '另有 {count} 个文件' },
+      previewNone: '没有这条消息之前的代码快照，文件不会变。',
+      previewFailed: '无法检查会改动哪些文件。',
+      explainConversation:
+        '这条消息和之后的对话会被撤掉，消息文字会放回输入框。',
+      explainCode: '文件会改回这条消息之前的样子，对话保持不变。',
+      confirm: '回退',
+      running: '正在回退…',
+    },
     mode: {
       both: '代码和对话',
       conversation: '仅对话',

@@ -1,0 +1,56 @@
+.herdr-rewind-excerpt {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--gray-3);
+}
+.herdr-rewind-excerpt p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--gray-12);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+.herdr-rewind-excerpt time {
+  color: var(--gray-11);
+  font-size: var(--text-xs);
+}
+.herdr-rewind-modes {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  overflow-x: auto;
+}
+.herdr-rewind-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 10px 4px;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+.herdr-rewind-paths {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.herdr-rewind-detail {
+  color: var(--muted-foreground);
+}
+.herdr-rewind-sheet .sheet-error p {
+  margin: 0;
+}
+.herdr-rewind-sheet .sheet-footer > button.danger {
+  width: 100%;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
