@@ -1,13 +1,19 @@
 import type { AgentPaneModel, AgentWorkspaceModel } from './model'
 
-export type AgentsViewMode = 'board' | 'list'
+/**
+ * `recent` lists every pane by last activity (Today, Previous 7 Days,
+ * Earlier); `workspaces` is the per-workspace switcher with its actions.
+ */
+export type AgentsViewMode = 'recent' | 'workspaces'
 
 export interface WorkspaceSwitcherItem extends AgentWorkspaceModel {
   blocked: number
   working: number
 }
 
-export const agentsViewModeStorageKey = 'alma.agents.view-mode'
+// A new key: the retired `alma.agents.view-mode` stored board/list, and the
+// new default should reach everyone who never picked a grouping themselves.
+export const agentsViewModeStorageKey = 'alma.agents.grouping'
 const selectedWorkspacePrefix = 'alma.agents.selected-workspace.'
 const lastViewedPanePrefix = 'alma.agents.last-viewed-pane.'
 
@@ -74,9 +80,9 @@ export function saveSelectedWorkspace(desktopId: string, workspaceId: string) {
 }
 
 export function loadAgentsViewMode(): AgentsViewMode {
-  return safeStorage()?.getItem(agentsViewModeStorageKey) === 'list'
-    ? 'list'
-    : 'board'
+  return safeStorage()?.getItem(agentsViewModeStorageKey) === 'workspaces'
+    ? 'workspaces'
+    : 'recent'
 }
 
 export function saveAgentsViewMode(mode: AgentsViewMode) {
@@ -114,4 +120,54 @@ export function resolveLastViewedPane(
 
 export function paneLastChanged(pane: AgentPaneModel) {
   return pane.lastChangedAt
+}
+
+export type TimeGroupId = 'today' | 'previous7Days' | 'earlier'
+
+export interface TimeGroupEntry {
+  pane: AgentPaneModel
+  workspaceLabel: string
+}
+
+export interface TimeGroup {
+  id: TimeGroupId
+  panes: TimeGroupEntry[]
+}
+
+/**
+ * Groups every pane by its last activity in local days. Panes without a
+ * timestamp (older desktops) go to Earlier rather than claiming Today.
+ */
+export function groupPanesByTime(
+  workspaces: AgentWorkspaceModel[],
+  now: number,
+): TimeGroup[] {
+  const today = new Date(now)
+  today.setHours(0, 0, 0, 0)
+  const weekStart = new Date(today)
+  weekStart.setDate(today.getDate() - 7)
+  const groupOf = (time?: number): TimeGroupId =>
+    time === undefined
+      ? 'earlier'
+      : time >= today.getTime()
+        ? 'today'
+        : time >= weekStart.getTime()
+          ? 'previous7Days'
+          : 'earlier'
+  const entries = workspaces
+    .flatMap((workspace) =>
+      workspace.panes.map((pane) => ({
+        pane,
+        workspaceLabel: workspace.label,
+      })),
+    )
+    .sort((a, b) => (b.pane.lastChangedAt ?? 0) - (a.pane.lastChangedAt ?? 0))
+  return (['today', 'previous7Days', 'earlier'] as const)
+    .map((id) => ({
+      id,
+      panes: entries.filter(
+        (entry) => groupOf(entry.pane.lastChangedAt) === id,
+      ),
+    }))
+    .filter((group) => group.panes.length)
 }

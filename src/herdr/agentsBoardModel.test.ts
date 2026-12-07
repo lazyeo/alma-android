@@ -20,6 +20,7 @@ import type { AgentWorkspaceModel } from './model'
 import {
   agentsViewModeStorageKey,
   buildWorkspaceSwitcher,
+  groupPanesByTime,
   loadAgentsViewMode,
   loadSelectedWorkspace,
   rememberLastViewedPane,
@@ -139,11 +140,83 @@ describe('Agents board workspace switcher', () => {
 describe('Agents view mode persistence', () => {
   beforeEach(() => localStorage.clear())
 
-  it('defaults to board and stores list or board', () => {
-    expect(loadAgentsViewMode()).toBe('board')
-    saveAgentsViewMode('list')
-    expect(loadAgentsViewMode()).toBe('list')
-    expect(localStorage.getItem(agentsViewModeStorageKey)).toBe('list')
+  it('defaults to recent and stores recent or workspaces', () => {
+    expect(loadAgentsViewMode()).toBe('recent')
+    saveAgentsViewMode('workspaces')
+    expect(loadAgentsViewMode()).toBe('workspaces')
+    expect(localStorage.getItem(agentsViewModeStorageKey)).toBe('workspaces')
+    saveAgentsViewMode('recent')
+    expect(loadAgentsViewMode()).toBe('recent')
+  })
+
+  it('ignores the retired board/list setting', () => {
+    localStorage.setItem('alma.agents.view-mode', 'board')
+    expect(loadAgentsViewMode()).toBe('recent')
+  })
+})
+
+describe('groupPanesByTime', () => {
+  // Local noon, so "today" and day boundaries do not depend on the test TZ.
+  const now = new Date(2026, 11, 8, 12, 0).getTime()
+  const day = 86_400_000
+  const pane = (id: string, lastChangedAt?: number) => ({
+    id,
+    workspaceId: id.startsWith('a') ? 'wa' : 'wb',
+    agent: 'claude',
+    status: 'idle',
+    title: id,
+    ...(lastChangedAt === undefined ? {} : { lastChangedAt }),
+  })
+  const timed: AgentWorkspaceModel[] = [
+    {
+      id: 'wa',
+      label: 'Alpha',
+      panes: [
+        pane('a-old', now - 30 * day),
+        pane('a-morning', new Date(2026, 11, 8, 0, 5).getTime()),
+        pane('a-unknown'),
+      ],
+    },
+    {
+      id: 'wb',
+      label: 'Beta',
+      panes: [
+        pane('b-yesterday', new Date(2026, 11, 7, 23, 50).getTime()),
+        pane('b-now', now - 60_000),
+        pane('b-week', new Date(2026, 11, 1, 0, 0).getTime()),
+        pane('b-eight-days', new Date(2026, 10, 30, 23, 59).getTime()),
+      ],
+    },
+  ]
+
+  it('buckets panes into Today, Previous 7 Days and Earlier, newest first', () => {
+    const groups = groupPanesByTime(timed, now)
+    expect(
+      groups.map((group) => [
+        group.id,
+        group.panes.map((entry) => entry.pane.id),
+      ]),
+    ).toEqual([
+      ['today', ['b-now', 'a-morning']],
+      ['previous7Days', ['b-yesterday', 'b-week']],
+      ['earlier', ['b-eight-days', 'a-old', 'a-unknown']],
+    ])
+  })
+
+  it('carries the workspace label so rows can name it', () => {
+    const [today] = groupPanesByTime(timed, now)
+    expect(today.panes.map((entry) => entry.workspaceLabel)).toEqual([
+      'Beta',
+      'Alpha',
+    ])
+  })
+
+  it('treats a clock-skewed future time as today and omits empty groups', () => {
+    const groups = groupPanesByTime(
+      [{ id: 'wa', label: 'Alpha', panes: [pane('a-future', now + day)] }],
+      now,
+    )
+    expect(groups.map((group) => group.id)).toEqual(['today'])
   })
 })
 
