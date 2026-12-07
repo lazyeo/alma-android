@@ -45,6 +45,7 @@ import {
   MessageActionSheet,
   MessageView,
   type MessageAction,
+  type MessageActionPoint,
 } from '../messages'
 import { MarkdownContent } from '../screens/MarkdownContent'
 import { ImageGalleryProvider } from '../screens/ImageGallery'
@@ -192,12 +193,14 @@ const HerdrChatMessage = memo(function HerdrChatMessage({
   onAnswer,
 }: {
   row: HerdrMessageRow
-  onActions(row: HerdrMessageRow): void
+  onActions(row: HerdrMessageRow, point: MessageActionPoint): void
   capabilities: MessageCapabilities
   /** Set only on the newest unanswered question while input is free. */
   onAnswer?: (label: string) => void
 }) {
-  const press = useLongPress(() => onActions(row), { preview: true })
+  const press = useLongPress((point) => onActions(row, point), {
+    preview: true,
+  })
   // Long-press only: Herdr rows have no visible "…" button.
   return (
     <MessageView
@@ -353,6 +356,8 @@ function AgentPaneContent({
   const [pendingMenuSend, setPendingMenuSend] = useState<string | null>(null)
   const [subagentSheetOpen, setSubagentSheetOpen] = useState(false)
   const [actionRow, setActionRow] = useState<HerdrMessageRow>()
+  // Where the row was pressed; the split layout anchors a menu there.
+  const [actionPoint, setActionPoint] = useState<MessageActionPoint>()
   const [selectableRow, setSelectableRow] = useState<HerdrMessageRow>()
   const pendingCaretRef = useRef<number>()
   const [rewindPoints, setRewindPoints] = useState<RewindPointsState>()
@@ -898,13 +903,17 @@ function AgentPaneContent({
     )
   }, [actionRow, api, decodedPaneId, rewindKey, wantsRewindPoints])
 
-  const openActions = useCallback((row: HerdrMessageRow) => {
-    // A long-press after a failed read tries the points again.
-    setRewindPoints((current) =>
-      current?.status === 'failed' ? undefined : current,
-    )
-    setActionRow(row)
-  }, [])
+  const openActions = useCallback(
+    (row: HerdrMessageRow, point: MessageActionPoint) => {
+      // A long-press after a failed read tries the points again.
+      setRewindPoints((current) =>
+        current?.status === 'failed' ? undefined : current,
+      )
+      setActionRow(row)
+      setActionPoint(point)
+    },
+    [],
+  )
 
   // Follow a rewind started before this screen was (re)opened. The screen
   // that started it dropped its answer on unmount, so this one applies it.
@@ -1697,6 +1706,7 @@ function AgentPaneContent({
         ) : null}
         {actionRow ? (
           <MessageActionSheet
+            anchorPoint={actionPoint}
             actions={messageActions}
             onClose={() => setActionRow(undefined)}
           />

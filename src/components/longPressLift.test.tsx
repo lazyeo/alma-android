@@ -508,6 +508,22 @@ describe('summary preview card', () => {
     expect(lift.querySelector('.long-press-preview-hint')).toBeNull()
   })
 
+  it('tells menus where the card is, not where the message is', () => {
+    const source = reply()
+    const preview = placeLongPressPreview(source)!
+    const host = document.createElement('div')
+    document.body.append(host)
+    const lift = mountLongPressLift(source, host, { preview })
+    const { left, top, width, height } = preview.card
+    expect(lift.card).toEqual({
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+    })
+    expect(mountLongPressLift(source, host).card).toBeUndefined()
+  })
+
   it('copies the whole message without a tail', () => {
     const source = reply()
     delete source.dataset.previewParts

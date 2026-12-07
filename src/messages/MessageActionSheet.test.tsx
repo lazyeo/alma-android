@@ -1,10 +1,18 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Copy, Trash2 } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useState, type ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { OVERLAY_EXIT_FALLBACK_MS } from '../components/useAnimatedOverlay'
 import { LanguageProvider } from '../i18n'
+import type { LayoutMode } from '../layout/splitLayout'
+import { resetOverlayStackForTests } from '../overlayStack'
 import { MessageActionSheet, type MessageAction } from './MessageActionSheet'
+
+const layout = vi.hoisted(() => ({ mode: 'single' as LayoutMode }))
+vi.mock('../layout/useLayoutMode', () => ({
+  useLayoutMode: () => layout.mode,
+}))
 
 // The real sheet closes through its exit animation; a stand-in keeps the
 // title, class and close path visible without timers.
@@ -27,7 +35,10 @@ vi.mock('../components/BottomSheet', () => ({
   ),
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  layout.mode = 'single'
+})
 
 function action(overrides: Partial<MessageAction> = {}): MessageAction {
   return {
@@ -133,6 +144,174 @@ describe('MessageActionSheet', () => {
     const onClose = vi.fn()
     sheet({ onClose })
     fireEvent.click(screen.getByTestId('sheet-close'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('stays a sheet in the split layout when no press point is given', () => {
+    layout.mode = 'split'
+    sheet({ actions: [action()] })
+    expect(screen.getByRole('region', { name: 'Message actions' })).toBeTruthy()
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('stays a sheet on a phone even with a press point', () => {
+    sheet({ actions: [action()], anchorPoint: { x: 40, y: 40 } })
+    expect(screen.getByRole('region', { name: 'Message actions' })).toBeTruthy()
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+})
+
+describe('MessageActionSheet in the split layout', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    resetOverlayStackForTests()
+    layout.mode = 'split'
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const point = { x: 400, y: 300 }
+  const menu = () => screen.getByRole('menu', { name: 'Message actions' })
+  const rows = () => screen.getAllByRole('menuitem') as HTMLButtonElement[]
+  /** Rows and separators in drawn order, separators as '|'. */
+  const shape = () =>
+    [...menu().children].map((node) =>
+      node.getAttribute('role') === 'separator'
+        ? '|'
+        : node.getAttribute('role') === 'menuitem'
+          ? node.textContent
+          : node.className,
+    )
+
+  it('opens an anchored menu instead of the sheet', () => {
+    sheet({ actions: [action()], anchorPoint: point })
+    expect(menu().classList.contains('message-action-menu')).toBe(true)
+    expect(screen.queryByRole('region')).toBeNull()
+    expect(rows().map((row) => row.textContent)).toEqual(['Copy text'])
+  })
+
+  it('keeps the reaction row on top and separates groups and danger', () => {
+    sheet({
+      anchorPoint: point,
+      header: <div className="quick-reactions" />,
+      actions: [
+        action({ id: 'quote', label: 'Quote', group: 'respond' }),
+        action({ id: 'branch', label: 'Branch', group: 'respond' }),
+        action({ id: 'copy', label: 'Copy', group: 'text' }),
+        action({ id: 'share', label: 'Share', group: 'text' }),
+        action({
+          id: 'delete',
+          label: 'Delete',
+          group: 'danger',
+          tone: 'danger',
+          icon: Trash2,
+        }),
+      ],
+    })
+    expect(shape()).toEqual([
+      'quick-reactions',
+      '|',
+      'Quote',
+      'Branch',
+      '|',
+      'Copy',
+      'Share',
+      '|',
+      'Delete',
+    ])
+    const danger = rows().at(-1)!
+    expect(danger.classList.contains('destructive')).toBe(true)
+  })
+
+  it('puts a divider before an ungrouped danger action', () => {
+    sheet({
+      anchorPoint: point,
+      actions: [
+        action(),
+        action({ id: 'rewind', label: 'Rewind', tone: 'danger' }),
+      ],
+    })
+    expect(shape()).toEqual(['Copy text', '|', 'Rewind'])
+  })
+
+  it('shows a busy spinner on a pending action and keeps it from running', () => {
+    const onSelect = vi.fn()
+    sheet({
+      anchorPoint: point,
+      actions: [
+        action({ id: 'rewind', label: 'Rewind', pending: true, onSelect }),
+      ],
+    })
+    const [row] = rows()
+    expect(row.disabled).toBe(true)
+    expect(row.getAttribute('aria-busy')).toBe('true')
+    expect(row.querySelector('.spinner')).toBeTruthy()
+    fireEvent.click(row)
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('disables an unavailable action without marking it busy', () => {
+    sheet({ anchorPoint: point, actions: [action({ disabled: true })] })
+    const [row] = rows()
+    expect(row.disabled).toBe(true)
+    expect(row.hasAttribute('aria-busy')).toBe(false)
+  })
+
+  it('closes once when the host closes it from the action', () => {
+    const onClose = vi.fn()
+    function Host() {
+      const [open, setOpen] = useState(true)
+      return open ? (
+        <MessageActionSheet
+          anchorPoint={point}
+          actions={[
+            // Like Rewind opening its own sheet: the host drops the menu.
+            action({
+              id: 'rewind',
+              label: 'Rewind',
+              onSelect: () => setOpen(false),
+            }),
+          ]}
+          onClose={() => {
+            onClose()
+            setOpen(false)
+          }}
+        />
+      ) : null
+    }
+    render(
+      <LanguageProvider>
+        <Host />
+      </LanguageProvider>,
+    )
+    fireEvent.click(rows()[0])
+    act(() => {
+      vi.advanceTimersByTime(OVERLAY_EXIT_FALLBACK_MS)
+    })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('closes after its exit when the action leaves closing to it', () => {
+    const onClose = vi.fn()
+    const onSelect = vi.fn()
+    sheet({ anchorPoint: point, actions: [action({ onSelect })], onClose })
+    fireEvent.click(rows()[0])
+    expect(onSelect).toHaveBeenCalledOnce()
+    act(() => {
+      vi.advanceTimersByTime(OVERLAY_EXIT_FALLBACK_MS)
+    })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('closes on Escape', () => {
+    const onClose = vi.fn()
+    sheet({ anchorPoint: point, actions: [action()], onClose })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    act(() => {
+      vi.advanceTimersByTime(OVERLAY_EXIT_FALLBACK_MS)
+    })
     expect(onClose).toHaveBeenCalledOnce()
   })
 })

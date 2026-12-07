@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react'
-import { Check } from 'lucide-react'
+import { Check, LoaderCircle } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { haptic } from '../haptics'
 import { shouldFinishOverlayClose } from '../overlayClosing'
@@ -19,6 +19,7 @@ import {
   anchoredMenuHasContent,
   narrowAnchorToContent,
   placeAnchoredMenu,
+  placeMenuBesideLift,
   type MenuRect,
 } from './anchoredMenuPlacement'
 import { useAnimatedOverlay } from './useAnimatedOverlay'
@@ -38,6 +39,8 @@ export type AnchoredMenuItem =
       /** Picking it removes or moves the pressed row; destructive implies it. */
       removesAnchor?: boolean
       disabled?: boolean
+      /** Running: a spinner replaces the icon and the row cannot be picked. */
+      pending?: boolean
       onSelect(): void
     }
 
@@ -54,21 +57,7 @@ export function pointAnchor(x: number, y: number): MenuRect {
   return { left: x, right: x, top: y, bottom: y }
 }
 
-/** Lifted copies grow by this much (scale and the -2px raise) past the row. */
-const LIFT_CLEARANCE = 6
-
-/**
- * With a lifted row on screen the menu sits above or below the row, never
- * on it; the horizontal anchor (the press point) is kept.
- */
-export function anchorBesideLift(anchor: MenuRect, lift: MenuRect): MenuRect {
-  return {
-    left: anchor.left,
-    right: anchor.right,
-    top: lift.top - LIFT_CLEARANCE,
-    bottom: lift.bottom + LIFT_CLEARANCE,
-  }
-}
+export { anchorBesideLift } from './anchoredMenuPlacement'
 
 export function AnchoredMenu({
   open,
@@ -79,6 +68,7 @@ export function AnchoredMenu({
   label,
   header,
   immediateClose = false,
+  className,
 }: {
   open: boolean
   onOpenChange(open: boolean): void
@@ -88,6 +78,8 @@ export function AnchoredMenu({
   label: string
   header?: ReactNode
   immediateClose?: boolean
+  /** Added to the menu surface, for a host's own sizing. */
+  className?: string
 }) {
   const menuId = useId()
   const triggerRef = useRef<HTMLElement | null>(null)
@@ -131,13 +123,14 @@ export function AnchoredMenu({
           )
         : undefined)
     if (!anchor) return
-    const lifted = lift.current?.rect
+    // A preview card sits away from the row; the menu keeps clear of it.
+    const lifted = lift.current?.card ?? lift.current?.rect
     const menuBox = menuRef.current.getBoundingClientRect()
-    const placement = placeAnchoredMenu(
-      lifted ? anchorBesideLift(anchor, lifted) : anchor,
-      { width: menuBox.width, height: menuBox.height },
-      { width: window.innerWidth, height: window.innerHeight },
-    )
+    const size = { width: menuBox.width, height: menuBox.height }
+    const viewport = { width: window.innerWidth, height: window.innerHeight }
+    const placement = lifted
+      ? placeMenuBesideLift(anchor, lifted, size, viewport)
+      : placeAnchoredMenu(anchor, size, viewport)
     setStyle({
       left: placement.left,
       top: placement.top,
@@ -192,7 +185,7 @@ export function AnchoredMenu({
             <div
               id={menuId}
               ref={menuRef}
-              className="anchored-menu"
+              className={`anchored-menu${className ? ` ${className}` : ''}`}
               style={style}
               role="menu"
               aria-label={label}
@@ -232,7 +225,8 @@ export function AnchoredMenu({
                   <button
                     role="menuitem"
                     key={item.key}
-                    disabled={item.disabled}
+                    disabled={item.disabled || item.pending}
+                    aria-busy={item.pending || undefined}
                     aria-label={item.ariaLabel}
                     className={`anchored-menu-row${item.destructive ? ' destructive' : ''}`}
                     onClick={() => {
@@ -243,7 +237,17 @@ export function AnchoredMenu({
                       item.onSelect()
                     }}
                   >
-                    <span className="anchored-menu-icon">{item.icon}</span>
+                    <span className="anchored-menu-icon">
+                      {item.pending ? (
+                        <LoaderCircle
+                          size={16}
+                          className="spinner"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        item.icon
+                      )}
+                    </span>
                     <span className="anchored-menu-label">{item.label}</span>
                     {item.detail ? (
                       <small className="anchored-menu-detail">

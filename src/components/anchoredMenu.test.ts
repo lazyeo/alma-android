@@ -3,6 +3,7 @@ import {
   anchoredMenuHasContent,
   narrowAnchorToContent,
   placeAnchoredMenu,
+  placeMenuBesideLift,
 } from './anchoredMenuPlacement'
 
 describe('full-width menu triggers', () => {
@@ -72,6 +73,88 @@ describe('anchored menu placement', () => {
         { top: 20, right: 8, bottom: 24, left: 12 },
       ),
     ).toMatchObject({ left: 12, top: 20 })
+  })
+})
+
+describe('menus beside a lifted row or preview card', () => {
+  // Unfolded inner display in split layout: the list pane on the left, the
+  // thread pane from x 360, the preview card in the thread column.
+  const viewport = { width: 880, height: 760 }
+  const menu = { width: 296, height: 420 }
+
+  it('opens below the card when it fits there, keeping the press x', () => {
+    const card = { left: 380, right: 860, top: 60, bottom: 260 }
+    expect(
+      placeMenuBesideLift(
+        { left: 420, right: 420, top: 400, bottom: 400 },
+        card,
+        menu,
+        viewport,
+      ),
+    ).toEqual({ left: 420, top: 270, placement: 'below', originX: 'left' })
+  })
+
+  it('moves beside the card when neither above nor below has room', () => {
+    // A 280px card in the middle leaves 214px above and 254px below.
+    const card = { left: 380, right: 860, top: 220, bottom: 500 }
+    const placement = placeMenuBesideLift(
+      { left: 520, right: 520, top: 300, bottom: 300 },
+      card,
+      menu,
+      viewport,
+    )
+    // Left of the card (the right side has no room), its top beside the card's.
+    expect(placement).toEqual({
+      left: 380 - 6 - 4 - 296,
+      top: 214,
+      placement: 'below',
+      originX: 'right',
+    })
+    expect(placement.left + menu.width).toBeLessThanOrEqual(card.left)
+  })
+
+  it('prefers the side nearer the press when both have room', () => {
+    const card = { left: 320, right: 560, top: 220, bottom: 500 }
+    expect(
+      placeMenuBesideLift(
+        { left: 500, right: 500, top: 300, bottom: 300 },
+        card,
+        menu,
+        viewport,
+      ),
+    ).toMatchObject({ left: 570, originX: 'left' })
+    expect(
+      placeMenuBesideLift(
+        { left: 340, right: 340, top: 300, bottom: 300 },
+        card,
+        menu,
+        viewport,
+      ),
+    ).toMatchObject({ left: 14, originX: 'right' })
+  })
+
+  it('keeps the menu on screen beside a card near the bottom', () => {
+    const card = { left: 380, right: 860, top: 420, bottom: 700 }
+    expect(
+      placeMenuBesideLift(
+        { left: 520, right: 520, top: 600, bottom: 600 },
+        card,
+        menu,
+        viewport,
+      ),
+    ).toMatchObject({ top: 760 - 8 - 420 })
+  })
+
+  it('falls back to the vertical spot when no side has room either', () => {
+    const card = { left: 8, right: 872, top: 220, bottom: 500 }
+    const anchor = { left: 520, right: 520, top: 300, bottom: 300 }
+    expect(placeMenuBesideLift(anchor, card, menu, viewport)).toEqual(
+      placeAnchoredMenu(
+        { left: 520, right: 520, top: 214, bottom: 506 },
+        menu,
+        viewport,
+      ),
+    )
   })
 })
 

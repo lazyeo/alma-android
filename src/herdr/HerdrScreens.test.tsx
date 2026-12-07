@@ -161,6 +161,10 @@ vi.mock('../layout/ScopedRootHeader', () => ({
 }))
 // Counts transcript renders: typing must not render the rows again.
 const markdownRenders = vi.hoisted(() => ({ count: 0 }))
+// The phone layout: message actions open as the bottom sheet.
+vi.mock('../layout/useLayoutMode', () => ({
+  useLayoutMode: () => 'single',
+}))
 vi.mock('../screens/MarkdownContent', () => ({
   MarkdownContent: ({ text }: { text: string }) => {
     markdownRenders.count += 1

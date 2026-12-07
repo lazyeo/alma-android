@@ -8497,6 +8497,19 @@ button:active:not(:disabled):is(
   margin: 4px 6px;
   background: var(--gray-7);
 }
+/* Message long-press menu in the split layout: wide enough for the six
+   reaction cells, never wider than a menu; long action lists scroll. */
+.message-action-menu {
+  width: min(296px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}
+.message-action-menu .quick-reactions {
+  margin-top: 0;
+}
+.message-action-menu .quick-reactions button {
+  border-radius: max(calc(var(--radius-lg) - 4px), 4px);
+}
 
 /* Each two-pane column is one uninterrupted theme surface. */
 .split-sidebar .root-page,

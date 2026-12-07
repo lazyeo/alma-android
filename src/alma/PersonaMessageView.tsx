@@ -4,6 +4,7 @@ import { previewTailAttributes } from '../components/longPressPreview'
 import { useLongPress } from '../components/useLongPress'
 import { useT } from '../i18n'
 import { EndResourceCards } from '../messages/EndResourceCards'
+import type { MessageActionPoint } from '../messages/MessageActionSheet'
 import { PartView, type PartViewCapabilities } from '../messages/PartView'
 import { ReactionChips } from '../messages/ReactionChips'
 import { MessageVoice } from '../messages/VoiceCapsule'
@@ -26,7 +27,7 @@ export interface PersonaMessageViewProps {
   workspacePath?: string
   mood: FaceMood
   capabilities: PartViewCapabilities
-  onActions?: (row: MessageRow) => void
+  onActions?: (row: MessageRow, point?: MessageActionPoint) => void
   onRetryFailed?: (row: MessageRow) => void
   onToggleReaction?: (row: MessageRow, emoji: string) => void
 }
@@ -52,7 +53,9 @@ export const PersonaMessageView = memo(function PersonaMessageView({
 }: PersonaMessageViewProps) {
   const t = useT()
   const { openFile } = useFileLinks()
-  const press = useLongPress(() => onActions?.(row), { preview: true })
+  const press = useLongPress((point) => onActions?.(row, point), {
+    preview: true,
+  })
   const [thinkingOpen, setThinkingOpen] = useState(false)
   const parts = useMemo(
     () => personaParts(row.message.parts),

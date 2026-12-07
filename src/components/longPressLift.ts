@@ -401,6 +401,11 @@ export function placeLongPressPreview(
 
 export interface LongPressLiftHandle {
   rect: DOMRect
+  /**
+   * Where the preview card rests, when the copy is shown as one. The card
+   * sits away from the message, so a menu anchors beside this, not `rect`.
+   */
+  card?: { left: number; top: number; right: number; bottom: number }
   /** Milliseconds spent building the copy. */
   buildMs: number
   /** Menu closed normally: settle back, keep the original hidden until removal. */
@@ -472,6 +477,12 @@ export function mountLongPressLift(
   let releaseTimer: ReturnType<typeof setTimeout> | undefined
   const handle: LongPressLiftHandle = {
     rect,
+    card: preview && {
+      left: preview.card.left,
+      top: preview.card.top,
+      right: preview.card.left + preview.card.width,
+      bottom: preview.card.top + preview.card.height,
+    },
     buildMs,
     get state() {
       return removed

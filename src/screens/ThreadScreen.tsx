@@ -116,7 +116,10 @@ import {
   type NestedMessageRow,
 } from '../messages'
 import { messageRetry } from '../messages/messageRetry'
-import { MessageActionSheet } from '../messages/MessageActionSheet'
+import {
+  MessageActionSheet,
+  type MessageActionPoint,
+} from '../messages/MessageActionSheet'
 import { QuickReactions, ReactionChips } from '../messages/ReactionChips'
 import { canReact, parseReactions, withReactions } from './messageReactions'
 import { threadMessageActions } from './threadMessageActions'
@@ -386,7 +389,7 @@ type ThreadMessageViewProps = {
   usage?: GenerationUsage
   workspacePath?: string
   nestedByParent?: ReadonlyMap<string, MessageRow[]>
-  onActions?: (row: MessageRow) => void
+  onActions?: (row: MessageRow, point?: MessageActionPoint) => void
   onSwitchVersion?: (row: MessageRow, direction: 'prev' | 'next') => void
   onRetryFailed?: (row: MessageRow) => void
   onToggleReaction?: (row: MessageRow, emoji: string) => void
@@ -446,7 +449,9 @@ export const ThreadMessageView = memo(function ThreadMessageView({
   workspacePath,
   onToggleReaction,
 }: ThreadMessageViewProps) {
-  const press = useLongPress(() => onActions?.(row), { preview: true })
+  const press = useLongPress((point) => onActions?.(row, point), {
+    preview: true,
+  })
   const { openFile } = useFileLinks()
   const reactions = useMemo(() => parseReactions(row.metadata), [row.metadata])
   return (
@@ -457,7 +462,9 @@ export const ThreadMessageView = memo(function ThreadMessageView({
         generating={generating}
         usage={usage}
         nestedByParent={nestedByParent}
-        onActions={onActions ? () => onActions(row) : undefined}
+        onActions={
+          onActions ? (_row, point) => onActions(row, point) : undefined
+        }
         onSwitchVersion={
           onSwitchVersion
             ? (_message, direction) => onSwitchVersion(row, direction)
@@ -756,6 +763,15 @@ function ThreadView({
   editingQueuedRef.current = editingQueuedItem
   const [uploading, setUploading] = useState(false)
   const [actionRow, setActionRow] = useState<MessageRow>()
+  // Where the actions were asked for; the split layout anchors a menu there.
+  const [actionPoint, setActionPoint] = useState<MessageActionPoint>()
+  const openActions = useCallback(
+    (row: MessageRow, point?: MessageActionPoint) => {
+      setActionRow(row)
+      setActionPoint(point)
+    },
+    [],
+  )
   // Unknown until the first toggle; desktops before 0.4.434 answer 404 and
   // then only show the reactions their metadata already carries.
   const [reactionsSupported, setReactionsSupported] = useState(true)
@@ -3037,7 +3053,7 @@ function ThreadView({
                             workspacePath={workspacePath}
                             mood={almaFace.mood}
                             capabilities={threadPartCapabilities}
-                            onActions={setActionRow}
+                            onActions={openActions}
                             onRetryFailed={retryFailedUserMessage}
                             onToggleReaction={onToggleReaction}
                           />
@@ -3052,7 +3068,7 @@ function ThreadView({
                               ? lastReply?.usage
                               : undefined,
                           )}
-                          onActions={setActionRow}
+                          onActions={openActions}
                           onRetryFailed={retryFailedUserMessage}
                           onSwitchVersion={switchVersion}
                           nestedByParent={nestedByParent}
@@ -3258,6 +3274,7 @@ function ThreadView({
         ) : null}
         {actionRow ? (
           <MessageActionSheet
+            anchorPoint={actionPoint}
             header={
               actionReactions ? (
                 <QuickReactions

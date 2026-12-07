@@ -8,6 +8,7 @@ import type { HTMLAttributes, ReactNode } from 'react'
 import type { MessagePart } from './index'
 import { previewTailAttributes } from '../components/longPressPreview'
 import { EndResourceCards } from './EndResourceCards'
+import type { MessageActionPoint } from './MessageActionSheet'
 import { PartView, type PartViewCapabilities } from './PartView'
 import { MessageVoice } from './VoiceCapsule'
 import type { NestedMessageRow } from './ToolPart'
@@ -58,7 +59,7 @@ export function MessageView({
   usage?: unknown
   workspacePath?: string
   nestedByParent?: ReadonlyMap<string, NestedMessageRow[]>
-  onActions?: (row: MessageRowView) => void
+  onActions?: (row: MessageRowView, point?: MessageActionPoint) => void
   onSwitchVersion?: (row: MessageRowView, direction: 'prev' | 'next') => void
   onRetryFailed?: (row: MessageRowView) => void
   capabilities: PartViewCapabilities
@@ -211,7 +212,14 @@ export function MessageView({
             <button
               className="message-actions-button"
               aria-label={t('message.actions.label')}
-              onClick={() => onActions(row)}
+              onClick={(event) => {
+                // No press point: anchor a menu on the button itself.
+                const rect = event.currentTarget.getBoundingClientRect()
+                onActions(row, {
+                  x: rect.left + rect.width / 2,
+                  y: rect.top + rect.height / 2,
+                })
+              }}
             >
               <MoreHorizontal size={16} />
             </button>
