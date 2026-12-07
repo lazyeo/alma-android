@@ -19,6 +19,7 @@ import {
   anchoredMenuHasContent,
   narrowAnchorToContent,
   placeAnchoredMenu,
+  paneInsets,
   placeMenuBesideLift,
   type MenuRect,
 } from './anchoredMenuPlacement'
@@ -59,6 +60,20 @@ export function pointAnchor(x: number, y: number): MenuRect {
 
 export { anchorBesideLift } from './anchoredMenuPlacement'
 
+/**
+ * The left and right edges of the element matching `selector` under the
+ * press point, if any; the full-screen backdrop is on top, so every layer
+ * at the point is searched.
+ */
+function paneAt(anchor: MenuRect, selector: string) {
+  const stack = document.elementsFromPoint?.(anchor.left, anchor.top) ?? []
+  for (const element of stack) {
+    const pane = element.closest(selector)
+    if (pane) return pane.getBoundingClientRect()
+  }
+  return undefined
+}
+
 export function AnchoredMenu({
   open,
   onOpenChange,
@@ -69,6 +84,7 @@ export function AnchoredMenu({
   header,
   immediateClose = false,
   className,
+  boundsSelector,
 }: {
   open: boolean
   onOpenChange(open: boolean): void
@@ -80,6 +96,11 @@ export function AnchoredMenu({
   immediateClose?: boolean
   /** Added to the menu surface, for a host's own sizing. */
   className?: string
+  /**
+   * Keeps the menu within the element under the anchor that matches this
+   * selector (a pane of the split layout) instead of the whole window.
+   */
+  boundsSelector?: string
 }) {
   const menuId = useId()
   const triggerRef = useRef<HTMLElement | null>(null)
@@ -128,9 +149,11 @@ export function AnchoredMenu({
     const menuBox = menuRef.current.getBoundingClientRect()
     const size = { width: menuBox.width, height: menuBox.height }
     const viewport = { width: window.innerWidth, height: window.innerHeight }
+    const pane = boundsSelector ? paneAt(anchor, boundsSelector) : undefined
+    const insets = pane ? paneInsets(pane, viewport.width) : undefined
     const placement = lifted
-      ? placeMenuBesideLift(anchor, lifted, size, viewport)
-      : placeAnchoredMenu(anchor, size, viewport)
+      ? placeMenuBesideLift(anchor, lifted, size, viewport, insets)
+      : placeAnchoredMenu(anchor, size, viewport, insets)
     setStyle({
       left: placement.left,
       top: placement.top,
@@ -138,7 +161,7 @@ export function AnchoredMenu({
       transformOrigin: `${placement.originX} ${placement.placement === 'below' ? 'top' : 'bottom'}`,
     })
     requestAnimationFrame(() => menuRef.current?.focus())
-  }, [anchorRect, lift, open, rendered])
+  }, [anchorRect, boundsSelector, lift, open, rendered])
 
   useEffect(() => {
     if (!open) return

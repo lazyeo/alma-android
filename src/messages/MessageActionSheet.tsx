@@ -109,6 +109,8 @@ export function MessageActionSheet({
         label={label}
         header={header}
         className="message-action-menu"
+        // The message is in the thread pane; the menu stays there too.
+        boundsSelector=".split-main"
         items={messageMenuItems(actions, Boolean(header))}
       />
     )

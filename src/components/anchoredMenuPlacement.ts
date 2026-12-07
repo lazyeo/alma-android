@@ -54,6 +54,22 @@ export interface AnchoredMenuPlacement {
 const OFFSET = 4
 const DEFAULT_MARGIN = 8
 
+/**
+ * Insets that keep a menu inside one pane (the thread pane of the split
+ * layout), with the usual margin inside the pane's left and right edges.
+ */
+export function paneInsets(
+  pane: { left: number; right: number },
+  viewportWidth: number,
+): ViewportInsets {
+  return {
+    top: 0,
+    right: Math.max(0, viewportWidth - pane.right) + DEFAULT_MARGIN,
+    bottom: 0,
+    left: Math.max(0, pane.left) + DEFAULT_MARGIN,
+  }
+}
+
 export function placeAnchoredMenu(
   anchor: MenuRect,
   menu: MenuSize,
@@ -70,7 +86,10 @@ export function placeAnchoredMenu(
     spaceBelow >= menu.height + OFFSET || spaceBelow >= spaceAbove
       ? 'below'
       : 'above'
-  const alignRight = anchor.right > viewport.width / 2
+  // The midline of the room the menu may use: the window's, or a pane's
+  // when insets bound it, so a press in the thread pane never pulls the menu
+  // into the list pane.
+  const alignRight = anchor.right > (minLeft + maxRight) / 2
   const desiredLeft = alignRight ? anchor.right - menu.width : anchor.left
   const left = Math.min(
     Math.max(desiredLeft, minLeft),

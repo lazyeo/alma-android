@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   anchoredMenuHasContent,
   narrowAnchorToContent,
+  paneInsets,
   placeAnchoredMenu,
   placeMenuBesideLift,
 } from './anchoredMenuPlacement'
@@ -94,6 +95,9 @@ describe('menus beside a lifted row or preview card', () => {
     ).toEqual({ left: 420, top: 270, placement: 'below', originX: 'left' })
   })
 
+  // The thread pane, x 360 to 880, with the usual 8px margin inside it.
+  const pane = paneInsets({ left: 360, right: 880 }, viewport.width)
+
   it('moves beside the card when neither above nor below has room', () => {
     // A 280px card in the middle leaves 214px above and 254px below.
     const card = { left: 380, right: 860, top: 220, bottom: 500 }
@@ -111,6 +115,20 @@ describe('menus beside a lifted row or preview card', () => {
       originX: 'right',
     })
     expect(placement.left + menu.width).toBeLessThanOrEqual(card.left)
+  })
+
+  it('never moves beside the card into the list pane', () => {
+    // The card fills the thread column, so "left of it" is the list pane.
+    const card = { left: 380, right: 860, top: 220, bottom: 500 }
+    const placement = placeMenuBesideLift(
+      { left: 520, right: 520, top: 300, bottom: 300 },
+      card,
+      menu,
+      viewport,
+      pane,
+    )
+    expect(placement.left).toBeGreaterThanOrEqual(368)
+    expect(placement.left + menu.width).toBeLessThanOrEqual(872)
   })
 
   it('prefers the side nearer the press when both have room', () => {
@@ -155,6 +173,47 @@ describe('menus beside a lifted row or preview card', () => {
         viewport,
       ),
     )
+  })
+})
+
+describe('menus inside one pane of the split layout', () => {
+  const viewport = { width: 880, height: 760 }
+  const menu = { width: 296, height: 200 }
+  const pane = paneInsets({ left: 360, right: 880 }, viewport.width)
+
+  it('keeps an 8px margin inside the pane', () => {
+    expect(pane).toEqual({ top: 0, right: 8, bottom: 0, left: 368 })
+  })
+
+  it('aligns around the pane midline, not the window midline', () => {
+    // x 500 is right of the window midline (440) but left of the pane's (620).
+    const placement = placeAnchoredMenu(
+      { left: 500, right: 500, top: 300, bottom: 300 },
+      menu,
+      viewport,
+      pane,
+    )
+    expect(placement).toMatchObject({ left: 500, originX: 'left' })
+  })
+
+  it('clamps a right-aligned menu to the pane left edge', () => {
+    const placement = placeAnchoredMenu(
+      { left: 640, right: 640, top: 300, bottom: 300 },
+      menu,
+      viewport,
+      pane,
+    )
+    expect(placement).toMatchObject({ left: 368, originX: 'right' })
+  })
+
+  it('keeps the window midline when there are no pane bounds', () => {
+    expect(
+      placeAnchoredMenu(
+        { left: 500, right: 500, top: 300, bottom: 300 },
+        menu,
+        viewport,
+      ),
+    ).toMatchObject({ left: 204, originX: 'right' })
   })
 })
 

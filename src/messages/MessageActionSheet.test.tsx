@@ -184,6 +184,46 @@ describe('MessageActionSheet in the split layout', () => {
           : node.className,
     )
 
+  it('keeps the menu inside the thread pane, not the whole window', () => {
+    // Unfolded inner display: list pane 0-360, thread pane 360-880.
+    const pane = document.createElement('main')
+    pane.className = 'split-main'
+    document.body.append(pane)
+    const box = (left: number, top: number, width: number, height: number) =>
+      ({
+        left,
+        top,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect
+    const rect = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element) {
+        if (this === pane) return box(360, 0, 520, 760)
+        if (this.classList.contains('anchored-menu')) return box(0, 0, 296, 200)
+        return box(0, 0, 0, 0)
+      })
+    const previousFromPoint = document.elementsFromPoint
+    document.elementsFromPoint = () => [pane]
+    vi.stubGlobal('innerWidth', 880)
+    vi.stubGlobal('innerHeight', 760)
+    try {
+      // x 500 is past the window midline (440) but left of the pane's.
+      sheet({ actions: [action()], anchorPoint: { x: 500, y: 300 } })
+      expect(menu().style.left).toBe('500px')
+    } finally {
+      rect.mockRestore()
+      document.elementsFromPoint = previousFromPoint
+      vi.unstubAllGlobals()
+      pane.remove()
+    }
+  })
+
   it('opens an anchored menu instead of the sheet', () => {
     sheet({ actions: [action()], anchorPoint: point })
     expect(menu().classList.contains('message-action-menu')).toBe(true)
