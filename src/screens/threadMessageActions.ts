@@ -23,14 +23,7 @@ function withHaptic(action: () => void) {
   }
 }
 
-/**
- * Share as a standalone entry, so a host that builds its own list (a Herdr
- * chat offers no branch or delete) still gets the same item a thread does.
- */
-export function messageShareAction(
-  t: Translate,
-  onShare: () => void,
-): MessageAction {
+function messageShareAction(t: Translate, onShare: () => void): MessageAction {
   return {
     id: 'share',
     icon: Share2,
@@ -38,6 +31,59 @@ export function messageShareAction(
     group: 'text',
     onSelect: withHaptic(onShare),
   }
+}
+
+/**
+ * Quote as a standalone entry, for a host that builds its own respond group
+ * (a Herdr chat has rewind there and no mention, edit or branch).
+ */
+export function messageQuoteAction(
+  t: Translate,
+  onQuote: () => void,
+): MessageAction {
+  return {
+    id: 'quote',
+    icon: Quote,
+    label: t('message.actions.quote'),
+    group: 'respond',
+    onSelect: withHaptic(onQuote),
+  }
+}
+
+/**
+ * Working with the message's text, in the order every host shows it: copy,
+ * select, then share when the host offers it.
+ */
+export function messageTextActions({
+  t,
+  onCopy,
+  onSelectText,
+  onShare,
+}: {
+  t: Translate
+  onCopy: () => void
+  onSelectText: () => void
+  onShare?: () => void
+}): MessageAction[] {
+  const actions: MessageAction[] = [
+    {
+      id: 'copy',
+      icon: Copy,
+      label: t('message.actions.copy'),
+      group: 'text',
+      onSelect: withHaptic(onCopy),
+    },
+    // Select text never fired a haptic in the inline sheet; kept that way.
+    {
+      id: 'select',
+      icon: TextSelection,
+      label: t('message.actions.select'),
+      group: 'text',
+      onSelect: onSelectText,
+    },
+  ]
+  if (onShare) actions.push(messageShareAction(t, onShare))
+  return actions
 }
 
 /**
@@ -91,14 +137,7 @@ export function threadMessageActions({
   onDelete?: () => void
 }): MessageAction[] {
   const actions: MessageAction[] = []
-  if (hasText)
-    actions.push({
-      id: 'quote',
-      icon: Quote,
-      label: t('message.actions.quote'),
-      group: 'respond',
-      onSelect: withHaptic(onQuote),
-    })
+  if (hasText) actions.push(messageQuoteAction(t, onQuote))
   actions.push({
     id: 'mention',
     icon: AtSign,
@@ -136,23 +175,13 @@ export function threadMessageActions({
       onSelect: withHaptic(onBranch),
     })
   actions.push(
-    {
-      id: 'copy',
-      icon: Copy,
-      label: t('message.actions.copy'),
-      group: 'text',
-      onSelect: withHaptic(onCopy),
-    },
-    // Select text never fired a haptic in the inline sheet; kept that way.
-    {
-      id: 'select',
-      icon: TextSelection,
-      label: t('message.actions.select'),
-      group: 'text',
-      onSelect: onSelectText,
-    },
+    ...messageTextActions({
+      t,
+      onCopy,
+      onSelectText,
+      onShare: canShare ? onShare : undefined,
+    }),
   )
-  if (canShare && onShare) actions.push(messageShareAction(t, onShare))
   if (canDelete && onDelete)
     actions.push({
       id: 'delete',

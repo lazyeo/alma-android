@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { t } from '../i18n'
 import {
-  messageShareAction,
+  messageQuoteAction,
+  messageTextActions,
   threadMessageActions,
 } from './threadMessageActions'
 
@@ -178,17 +179,42 @@ describe('threadMessageActions', () => {
   })
 })
 
-describe('messageShareAction', () => {
-  it('is the same share entry a thread offers, for hosts with their own list', () => {
-    const onShare = vi.fn()
-    const action = messageShareAction(t, onShare)
-    expect(action).toMatchObject({
-      id: 'share',
-      label: 'Share text',
-      group: 'text',
-    })
+describe('shared entries for hosts with their own list', () => {
+  it('builds the same text group a thread offers: copy, select, share', () => {
+    const handlers = {
+      onCopy: vi.fn(),
+      onSelectText: vi.fn(),
+      onShare: vi.fn(),
+    }
+    const actions = messageTextActions({ t, ...handlers })
+    expect(actions.map(({ id, group }) => [id, group])).toEqual([
+      ['copy', 'text'],
+      ['select', 'text'],
+      ['share', 'text'],
+    ])
+    expect(actions.find((action) => action.id === 'share')?.label).toBe(
+      'Share text',
+    )
+    for (const action of actions) action.onSelect()
+    expect(handlers.onShare).toHaveBeenCalledOnce()
+    // Copy and share give a light haptic, select text none.
+    expect(mocks.haptic).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves share out when the host gives no handler', () => {
+    expect(
+      messageTextActions({ t, onCopy: vi.fn(), onSelectText: vi.fn() }).map(
+        (action) => action.id,
+      ),
+    ).toEqual(['copy', 'select'])
+  })
+
+  it('builds quote in the respond group', () => {
+    const onQuote = vi.fn()
+    const action = messageQuoteAction(t, onQuote)
+    expect(action).toMatchObject({ id: 'quote', group: 'respond' })
     action.onSelect()
-    expect(onShare).toHaveBeenCalledOnce()
+    expect(onQuote).toHaveBeenCalledOnce()
     expect(mocks.haptic).toHaveBeenCalledWith('light')
   })
 })

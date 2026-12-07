@@ -1,14 +1,11 @@
 import {
-  Copy,
   CornerDownLeft,
   Grid3X3,
   Keyboard,
   KeyboardOff,
   MessageCircle,
-  Quote,
   Send,
   SquareTerminal,
-  TextSelection,
   Undo2,
   WrapText,
 } from 'lucide-react'
@@ -52,7 +49,10 @@ import { ImageGalleryProvider } from '../screens/ImageGallery'
 import { RelayImage } from '../screens/RelayImage'
 import { messageText } from '../screens/messageParts'
 import { insertQuote, quotableMessageText } from '../screens/references'
-import { messageShareAction } from '../screens/threadMessageActions'
+import {
+  messageQuoteAction,
+  messageTextActions,
+} from '../screens/threadMessageActions'
 import { shareMessageText } from '../nativeBridge'
 import { downscaleImage } from '../screens/imageProcessing'
 import {
@@ -1054,6 +1054,7 @@ function AgentPaneContent({
       icon: Undo2,
       label: t('agents.rewind.action'),
       tone: 'danger' as const,
+      group: 'respond' as const,
     }
     const pending = {
       ...entry,
@@ -1086,47 +1087,37 @@ function AgentPaneContent({
     if (!actionRow) return []
     const row = actionRow
     const text = messageText(row.message.parts)
+    const hasText = Boolean(text.trim())
+    // Same builders and groups as a thread: answering it (quote, rewind),
+    // then its text. Herdr has no message-level branch or delete route.
     return [
-      {
-        id: 'copy',
-        icon: Copy,
-        label: t('message.actions.copy'),
-        onSelect: () => {
-          void haptic('light')
-          void copyText(text)
-          setActionRow(undefined)
-        },
-      },
-      {
-        id: 'select',
-        icon: TextSelection,
-        label: t('message.actions.select'),
-        onSelect: () => {
-          setSelectableRow(row)
-          setActionRow(undefined)
-        },
-      },
-      ...(text.trim()
+      ...(hasText
         ? [
-            {
-              id: 'quote',
-              icon: Quote,
-              label: t('message.actions.quote'),
-              onSelect: () => {
-                void haptic('light')
-                const caret = quoteIntoDraft(quotableMessageText(text))
-                setActionRow(undefined)
-                placeCaret(caret)
-              },
-            },
-            // Herdr has no message-level branch or delete route; share only.
-            messageShareAction(t, () => {
+            messageQuoteAction(t, () => {
+              const caret = quoteIntoDraft(quotableMessageText(text))
               setActionRow(undefined)
-              void shareText(text)
+              placeCaret(caret)
             }),
           ]
         : []),
       ...(rewindAction ? [rewindAction] : []),
+      ...messageTextActions({
+        t,
+        onCopy: () => {
+          void copyText(text)
+          setActionRow(undefined)
+        },
+        onSelectText: () => {
+          setSelectableRow(row)
+          setActionRow(undefined)
+        },
+        onShare: hasText
+          ? () => {
+              setActionRow(undefined)
+              void shareText(text)
+            }
+          : undefined,
+      }),
     ]
   })()
 

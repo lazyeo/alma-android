@@ -165,6 +165,13 @@ const markdownRenders = vi.hoisted(() => ({ count: 0 }))
 vi.mock('../layout/useLayoutMode', () => ({
   useLayoutMode: () => 'single',
 }))
+const share = vi.hoisted(() => ({
+  shareMessageText: vi.fn(async (): Promise<'shared' | 'copied'> => 'shared'),
+}))
+vi.mock('../nativeBridge', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../nativeBridge')>()),
+  shareMessageText: share.shareMessageText,
+}))
 vi.mock('../screens/MarkdownContent', () => ({
   MarkdownContent: ({ text }: { text: string }) => {
     markdownRenders.count += 1
@@ -1312,6 +1319,49 @@ describe('AgentPaneScreen message actions', () => {
     ).toBeTruthy()
     expect(await rewindEntryReady()).toBeTruthy()
     expect(api.getHerdrRewindPoints).toHaveBeenCalledWith('pane-b')
+  })
+
+  const actionNames = () =>
+    screen
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent)
+      .filter(
+        (name): name is string =>
+          Boolean(name) &&
+          (name!.startsWith('message.actions.') ||
+            name === 'agents.rewind.action'),
+      )
+
+  it('orders the actions like a thread: answer, then the text', async () => {
+    userChat()
+    render(<AgentPaneScreen />)
+
+    await longPress('Fix the login bug')
+    await rewindEntryReady()
+
+    expect(actionNames()).toEqual([
+      'message.actions.quote',
+      'agents.rewind.action',
+      'message.actions.copy',
+      'message.actions.select',
+      'message.actions.share',
+    ])
+  })
+
+  it('shares the message text, and says so when it was copied instead', async () => {
+    userChat()
+    share.shareMessageText.mockResolvedValueOnce('copied')
+    render(<AgentPaneScreen />)
+
+    await longPress('Fixed it')
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'message.actions.share' }),
+    )
+
+    expect(share.shareMessageText).toHaveBeenCalledWith('Fixed it')
+    expect(
+      await screen.findByText('message.actions.copiedInsteadOfShared'),
+    ).toBeTruthy()
   })
 
   it('never offers rewind on an agent reply', async () => {
