@@ -3,6 +3,7 @@
 
     <!-- System chooser titles -->
     <string name="file_chooser_share">分享文件</string>
+    <string name="text_chooser_share">分享消息</string>
     <string name="file_chooser_open">打开文件</string>
 
     <!-- Text selection toolbar -->

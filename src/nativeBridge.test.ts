@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { capabilities, configure, preview, android } = vi.hoisted(() => ({
-  capabilities: vi.fn(),
-  configure: vi.fn(),
-  preview: vi.fn(),
-  android: { value: true },
-}))
+const { capabilities, configure, preview, shareText, copyText, android } =
+  vi.hoisted(() => ({
+    capabilities: vi.fn(),
+    configure: vi.fn(),
+    preview: vi.fn(),
+    shareText: vi.fn(),
+    copyText: vi.fn(),
+    android: { value: true },
+  }))
 vi.mock('@capacitor/core', () => ({
   registerPlugin: () => ({
     apply: vi.fn(),
@@ -14,8 +17,10 @@ vi.mock('@capacitor/core', () => ({
     capabilities,
     configure,
     preview,
+    shareText,
   }),
 }))
+vi.mock('./clipboard', () => ({ copyText }))
 vi.mock('@capacitor/app', () => ({ App: {} }))
 vi.mock('@capacitor/keyboard', () => ({ Keyboard: {}, KeyboardResize: {} }))
 vi.mock('@capacitor/status-bar', () => ({ StatusBar: {}, Style: {} }))
@@ -28,6 +33,7 @@ import {
   configureNativeFoldTransition,
   getNativeFoldCapabilities,
   previewNativeFoldTransition,
+  shareMessageText,
 } from './nativeBridge'
 import {
   defaultFoldTransitionSettings,
@@ -93,5 +99,85 @@ describe('native fold transition bridge', () => {
   it('surfaces other native failures', async () => {
     preview.mockRejectedValueOnce(new Error('boom'))
     await expect(previewNativeFoldTransition('close')).rejects.toThrow('boom')
+  })
+})
+
+describe('shareMessageText', () => {
+  const webShare = vi.fn()
+  beforeEach(() => {
+    vi.clearAllMocks()
+    android.value = true
+    shareText.mockResolvedValue(undefined)
+    copyText.mockResolvedValue(undefined)
+    webShare.mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', {})
+  })
+
+  it('opens the Android share sheet on native', async () => {
+    await expect(shareMessageText('hello', 'Title')).resolves.toBe('shared')
+    expect(shareText).toHaveBeenCalledWith({ text: 'hello', title: 'Title' })
+    expect(copyText).not.toHaveBeenCalled()
+  })
+
+  it('copies when an older APK lacks shareText and the web cannot share', async () => {
+    shareText.mockRejectedValueOnce(
+      Object.assign(new Error('not implemented'), { code: 'UNIMPLEMENTED' }),
+    )
+    await expect(shareMessageText('hello')).resolves.toBe('copied')
+    expect(copyText).toHaveBeenCalledWith('hello')
+  })
+
+  it('uses the Web Share API when an older APK lacks shareText', async () => {
+    vi.stubGlobal('navigator', { share: webShare })
+    shareText.mockRejectedValueOnce(
+      Object.assign(new Error('not implemented'), { code: 'UNIMPLEMENTED' }),
+    )
+    await expect(shareMessageText('hello')).resolves.toBe('shared')
+    expect(webShare).toHaveBeenCalledWith({ text: 'hello' })
+  })
+
+  it('surfaces other native failures', async () => {
+    shareText.mockRejectedValueOnce(new Error('boom'))
+    await expect(shareMessageText('hello')).rejects.toThrow('boom')
+    expect(copyText).not.toHaveBeenCalled()
+  })
+
+  it('uses the Web Share API off Android', async () => {
+    android.value = false
+    vi.stubGlobal('navigator', { share: webShare })
+    await expect(shareMessageText('hello', 'Title')).resolves.toBe('shared')
+    expect(webShare).toHaveBeenCalledWith({ text: 'hello', title: 'Title' })
+    expect(shareText).not.toHaveBeenCalled()
+  })
+
+  it('reports a dismissed Web Share sheet as cancelled', async () => {
+    android.value = false
+    webShare.mockRejectedValueOnce(
+      Object.assign(new Error('dismissed'), { name: 'AbortError' }),
+    )
+    vi.stubGlobal('navigator', { share: webShare })
+    await expect(shareMessageText('hello')).resolves.toBe('cancelled')
+    expect(copyText).not.toHaveBeenCalled()
+  })
+
+  it('surfaces other Web Share failures', async () => {
+    android.value = false
+    webShare.mockRejectedValueOnce(
+      Object.assign(new Error('blocked'), { name: 'NotAllowedError' }),
+    )
+    vi.stubGlobal('navigator', { share: webShare })
+    await expect(shareMessageText('hello')).rejects.toThrow('blocked')
+  })
+
+  it('copies off Android when the browser cannot share', async () => {
+    android.value = false
+    await expect(shareMessageText('hello')).resolves.toBe('copied')
+    expect(copyText).toHaveBeenCalledWith('hello')
+  })
+
+  it('surfaces a failed copy', async () => {
+    android.value = false
+    copyText.mockRejectedValueOnce(new Error('no clipboard'))
+    await expect(shareMessageText('hello')).rejects.toThrow('no clipboard')
   })
 })

@@ -4,6 +4,7 @@
 
     <!-- System chooser titles -->
     <string name="file_chooser_share">Share file</string>
+    <string name="text_chooser_share">Share message</string>
     <string name="file_chooser_open">Open file</string>
 
     <!-- Text selection toolbar -->

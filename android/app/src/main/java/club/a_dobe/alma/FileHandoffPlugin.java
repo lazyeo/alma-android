@@ -117,6 +117,32 @@ public class FileHandoffPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void shareText(PluginCall call) {
+        String text = call.getString("text");
+        if (text == null || text.isEmpty()) {
+            call.reject("Missing text");
+            return;
+        }
+        String title = call.getString("title");
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TEXT, text);
+        if (title != null && !title.isEmpty()) intent.putExtra(Intent.EXTRA_SUBJECT, title);
+        Intent chooser = Intent.createChooser(intent, getContext().getString(R.string.text_chooser_share));
+        try {
+            // Without an activity (app backgrounded mid-call) the chooser needs its own task.
+            if (getActivity() != null) getActivity().startActivity(chooser);
+            else {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(chooser);
+            }
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Could not share text", error);
+        }
+    }
+
+    @PluginMethod
     public void save(PluginCall call) {
         PendingFile entry = require(call);
         if (entry == null) return;

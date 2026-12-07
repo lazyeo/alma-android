@@ -9,6 +9,7 @@ import { Keyboard, KeyboardResize } from '@capacitor/keyboard'
 import { StatusBar, Style } from '@capacitor/status-bar'
 import type { FoldTransitionNativeConfig } from './foldTransition'
 import { isAndroidNative, isNativePlatform } from './nativeRuntime'
+import { copyText } from './clipboard'
 
 const ThemeChrome = registerPlugin<{
   apply(options: { color: string; dark: boolean }): Promise<void>
@@ -57,6 +58,7 @@ const FileHandoff = registerPlugin<{
   share(options: { token: string }): Promise<void>
   save(options: { token: string }): Promise<void>
   openExternal(options: { url: string }): Promise<void>
+  shareText(options: { text: string; title?: string }): Promise<void>
 }>('FileHandoff')
 
 const FoldTransition = registerPlugin<{
@@ -92,6 +94,45 @@ export const saveNativeFile = (options: { token: string }) =>
 export async function openExternalUrl(url: string) {
   if (isNativePlatform()) await FileHandoff.openExternal({ url })
   else window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+/** Which path a text share took, so the caller can say "Copied" when needed. */
+export type TextShareResult = 'shared' | 'copied' | 'cancelled'
+
+const isUnimplemented = (error: unknown) =>
+  (error as { code?: string } | null)?.code === 'UNIMPLEMENTED'
+
+/**
+ * Shares plain text through the Android chooser, then the Web Share API, then
+ * the clipboard. APKs built before shareText reject with UNIMPLEMENTED and
+ * fall through; any other failure is the caller's to report.
+ */
+export async function shareMessageText(
+  text: string,
+  title?: string,
+): Promise<TextShareResult> {
+  const payload = title === undefined ? { text } : { text, title }
+  if (isAndroidNative()) {
+    try {
+      await FileHandoff.shareText(payload)
+      return 'shared'
+    } catch (error) {
+      if (!isUnimplemented(error)) throw error
+    }
+  }
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share(payload)
+      return 'shared'
+    } catch (error) {
+      // AbortError is the person dismissing the sheet, not a failure.
+      if ((error as { name?: string } | null)?.name === 'AbortError')
+        return 'cancelled'
+      throw error
+    }
+  }
+  await copyText(text)
+  return 'copied'
 }
 
 // APKs built before the plugin existed reject with UNIMPLEMENTED, and devices
