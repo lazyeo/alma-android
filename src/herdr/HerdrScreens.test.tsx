@@ -505,6 +505,35 @@ describe('AgentPaneScreen pane navigation', () => {
     expect(markdownRenders.count).toBe(before)
   })
 
+  it('pins live tool output to its newest lines after a terminal round-trip', async () => {
+    paneId = 'pane-b'
+    chatItems = [
+      {
+        id: 't1',
+        kind: 'tool',
+        tool: {
+          name: 'Bash',
+          input: { command: 'npm test' },
+          result: 'a\nb',
+          done: false,
+        },
+      },
+    ]
+    const view = render(<AgentPaneScreen />)
+    await waitFor(() =>
+      expect(view.container.querySelector('.live-tail')).toBeTruthy(),
+    )
+    const tail = view.container.querySelector<HTMLElement>('.live-tail')!
+    Object.defineProperty(tail, 'scrollHeight', { value: 480 })
+
+    fireEvent.click(screen.getByRole('button', { name: 'agents.terminal' }))
+    // A hidden tail has no box, so output that arrives meanwhile can't pin it.
+    tail.scrollTop = 0
+    fireEvent.click(screen.getByRole('button', { name: 'agents.chat' }))
+
+    expect(tail.scrollTop).toBe(480)
+  })
+
   it('renders chat and terminal as one segmented view switch', async () => {
     paneId = 'pane-b'
     render(<AgentPaneScreen />)

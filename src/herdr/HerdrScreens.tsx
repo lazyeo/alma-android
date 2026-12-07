@@ -691,6 +691,11 @@ function AgentPaneContent({
     if (!body) return
     const saved = scrollMemory.current[view]
     body.scrollTop = saved ?? body.scrollHeight
+    // The chat stays mounted but hidden under the terminal, where live tool
+    // and reasoning tails have no box to pin; show their newest lines again.
+    if (view === 'chat')
+      for (const tail of body.querySelectorAll<HTMLElement>('.live-tail'))
+        tail.scrollTop = tail.scrollHeight
   }, [view])
   useLayoutEffect(() => {
     const body = bodyRef.current
