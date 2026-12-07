@@ -913,7 +913,7 @@ async function assertHitArea(page, selector) {
   })
 }
 
-async function assertComposerRadius(page, { open, attachments, multiline }) {
+async function assertComposerRadius(page, { attachments, multiline }) {
   const geometry = await page
     .locator('.thread-detail > .composer-shell')
     .evaluate(
@@ -923,7 +923,7 @@ async function assertComposerRadius(page, { open, attachments, multiline }) {
         const measure = () => {
           const outerStyle = getComputedStyle(shell)
           return {
-            open: composer.dataset.open === 'true',
+            folded: composer.dataset.folded === 'true',
             attachments: Boolean(composer.querySelector('.attachment-tray')),
             multiline:
               editor.clientHeight >
@@ -942,11 +942,11 @@ async function assertComposerRadius(page, { open, attachments, multiline }) {
         let result = measure()
         while (
           performance.now() < deadline &&
-          (result.open !== expected.open ||
+          (!result.folded ||
             result.attachments !== expected.attachments ||
             result.multiline !== expected.multiline ||
             result.radius !==
-              (expected.open || expected.attachments || expected.multiline
+              (expected.attachments || expected.multiline
                 ? result.panelRadius
                 : result.capsuleRadius))
         ) {
@@ -955,38 +955,29 @@ async function assertComposerRadius(page, { open, attachments, multiline }) {
         }
         return result
       },
-      { open, attachments, multiline },
+      { attachments, multiline },
     )
   console.log('composer radius geometry', JSON.stringify(geometry))
   if (
-    geometry.open !== open ||
+    !geometry.folded ||
     geometry.attachments !== attachments ||
     geometry.multiline !== multiline
   )
     throw new Error('composer fixture did not reach the requested layout')
   const expected =
-    open || attachments || multiline
-      ? geometry.panelRadius
-      : geometry.capsuleRadius
+    attachments || multiline ? geometry.panelRadius : geometry.capsuleRadius
   if (geometry.radius !== expected)
     throw new Error(
       `composer radius should be ${expected}, got ${geometry.radius}`,
     )
 }
 
-async function foldComposer(page) {
-  const toggle = page.locator('.composer-more')
-  if ((await toggle.getAttribute('aria-expanded')) === 'true')
-    await toggle.click()
-}
-
 async function narrowComposerDraft(page) {
   const editor = page.locator('.composer textarea')
-  // No hard newline; change only the available width after folding.
-  await editor.fill('This draft wraps on a narrow phone.')
-  await foldComposer(page)
+  // No hard newline; change only the available width. Short enough to fit
+  // beside attach, the model chip and Send at 500px, not at 320px.
+  await editor.fill('Wraps on a narrow phone.')
   await assertComposerRadius(page, {
-    open: false,
     attachments: false,
     multiline: false,
   })
@@ -999,26 +990,7 @@ async function assertComposerEdgeSend(page, folded) {
     : 'Send from the edge'
   const editor = page.locator('.composer textarea')
   await editor.fill(text)
-  if (folded) {
-    // Keep the editor focused while testing the capsule's own Send button.
-    await page.locator('.composer-more').evaluate((button) => button.click())
-    await page.locator('.composer-fold').evaluate(async (fold) => {
-      if (!fold.inert)
-        throw new Error('closing toolbar must be inert immediately')
-      await Promise.all(
-        fold.getAnimations().map((animation) => animation.finished),
-      )
-      if (
-        fold.getBoundingClientRect().height !== 0 ||
-        getComputedStyle(fold).visibility !== 'hidden'
-      )
-        throw new Error(
-          'closed toolbar must not occupy space or respond to touch',
-        )
-    })
-  } else {
-    await assertHitArea(page, '.composer .attach')
-  }
+  await assertHitArea(page, '.composer .attach')
   await touchSendWithFocus(page, '.composer', '.send', {
     useFooterEdge: true,
     holdMouse: !folded,
@@ -1083,31 +1055,18 @@ async function touchSendWithFocus(
 }
 
 async function assertComposerSpacing(page, kind) {
-  const closedToggle = page.locator('.composer-more[aria-expanded="false"]')
-  if (await closedToggle.count()) {
-    await closedToggle.click()
-    await page
-      .locator('.composer-fold')
-      .evaluate((fold) =>
-        Promise.all(
-          fold.getAnimations().map((animation) => animation.finished),
-        ),
-      )
-  }
   const geometry = await page.evaluate(() => {
     const shell = document.querySelector(
       '.split-start-composer, .composer-shell',
     )
     const composer = shell?.querySelector('.composer')
     const textarea = composer?.querySelector('textarea')
-    const controls = composer?.querySelector('.composer-controls')
     const attach = composer?.querySelector('.attach')
     const send = composer?.querySelector('.send')
     if (
       !(shell instanceof HTMLElement) ||
       !(composer instanceof HTMLElement) ||
       !(textarea instanceof HTMLElement) ||
-      !(controls instanceof HTMLElement) ||
       !(attach instanceof HTMLElement) ||
       !(send instanceof HTMLElement)
     )
@@ -1130,20 +1089,16 @@ async function assertComposerSpacing(page, kind) {
       attachVisualLeft: attachRect.left,
     }
   })
-  if (kind.startsWith('start')) {
-    for (const side of ['leftGap', 'rightGap'])
-      if (geometry[side] < 8 || geometry[side] > 10)
-        throw new Error(
-          `${kind} composer ${side} wrong: ${JSON.stringify(geometry)}`,
-        )
-  } else {
-    for (const side of ['leftGap', 'rightGap'])
-      if (geometry[side] < 8 || geometry[side] > 10)
-        throw new Error(
-          `${kind} composer ${side} wrong: ${JSON.stringify(geometry)}`,
-        )
-  }
-  if (geometry.bottomGap < 7 || geometry.bottomGap > 9)
+  // A thread's composer is the folded row, inset 6px inside its capsule;
+  // a new thread's controls row keeps the composer's padding.
+  const [low, high] = kind.startsWith('start') ? [8, 10] : [5, 7]
+  const [bottomLow, bottomHigh] = kind.startsWith('start') ? [7, 9] : [5, 7]
+  for (const side of ['leftGap', 'rightGap'])
+    if (geometry[side] < low || geometry[side] > high)
+      throw new Error(
+        `${kind} composer ${side} wrong: ${JSON.stringify(geometry)}`,
+      )
+  if (geometry.bottomGap < bottomLow || geometry.bottomGap > bottomHigh)
     throw new Error(
       `${kind} composer bottom gap wrong: ${JSON.stringify(geometry)}`,
     )
@@ -2211,9 +2166,8 @@ const shots = [
     viewport: PHONE,
     route: `${DESKTOP}/t-files`,
     colorScheme: 'light',
-    ready: '.composer-more',
+    ready: '.composer[data-folded] .attach',
     async act(page) {
-      await page.locator('.composer-more').click()
       await page
         .locator('input[type="file"][multiple]:not([accept])')
         .setInputFiles({
@@ -2222,9 +2176,7 @@ const shots = [
           buffer: Buffer.from('Composer attachment radius fixture'),
         })
       await page.locator('.attachment-chip').waitFor()
-      await foldComposer(page)
       await assertComposerRadius(page, {
-        open: false,
         attachments: true,
         multiline: false,
       })
@@ -2232,7 +2184,6 @@ const shots = [
     async afterCapture(page) {
       await page.locator('.attachment-remove').click()
       await assertComposerRadius(page, {
-        open: false,
         attachments: false,
         multiline: false,
       })
@@ -2243,11 +2194,10 @@ const shots = [
     viewport: { width: 500, height: 800 },
     route: `${DESKTOP}/t-files`,
     colorScheme: 'light',
-    ready: '.composer-more',
+    ready: '.composer[data-folded] .attach',
     async act(page) {
       await narrowComposerDraft(page)
       await assertComposerRadius(page, {
-        open: false,
         attachments: false,
         multiline: true,
       })
@@ -2258,23 +2208,15 @@ const shots = [
     viewport: { width: 500, height: 800 },
     route: `${DESKTOP}/t-files`,
     colorScheme: 'light',
-    ready: '.composer-more',
+    ready: '.composer[data-folded] .attach',
     async act(page) {
       await narrowComposerDraft(page)
       await assertComposerRadius(page, {
-        open: false,
         attachments: false,
         multiline: true,
       })
-      await page.locator('.composer textarea').fill('Short draft')
+      await page.locator('.composer textarea').fill('Hi')
       await assertComposerRadius(page, {
-        open: true,
-        attachments: false,
-        multiline: false,
-      })
-      await foldComposer(page)
-      await assertComposerRadius(page, {
-        open: false,
         attachments: false,
         multiline: false,
       })
@@ -2934,12 +2876,15 @@ const shots = [
       })
       await page.locator('.latest-jump.above-activity').waitFor()
       await assertHitArea(page, '.activity-bar-stop')
-      const fit = await page.locator('.composer-options').evaluate((node) => ({
-        scrollWidth: node.scrollWidth,
-        clientWidth: node.clientWidth,
-      }))
+      // The folded row fits: the model chip shortens instead.
+      const fit = await page
+        .locator('.composer[data-folded] > .composer-entry')
+        .evaluate((node) => ({
+          scrollWidth: node.scrollWidth,
+          clientWidth: node.clientWidth,
+        }))
       if (fit.scrollWidth > fit.clientWidth)
-        throw new Error(`composer options overflow: ${JSON.stringify(fit)}`)
+        throw new Error(`composer row overflows: ${JSON.stringify(fit)}`)
     },
   },
   {
