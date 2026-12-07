@@ -9,113 +9,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - The Alma screen lists her past conversations (threads that used to be her main conversation) behind a History button in the header; tap one to open it as a normal thread (Alma Desktop 0.4.910 and later) (2026-11-21).
+- Herdr archived chats: chats the desktop archived (or that you archive from a tab's menu) are listed under "Archived (N)" below the agents, grouped by workspace, where you can reopen or remove them. A tab's menu can also put its agent to sleep or wake it, and sleeping agents show a moon instead of their status; sending to a sleeping agent wakes it. Desktops without archiving hide these actions (2026-11-28).
+- Search Herdr: the search box above the agents list finds text in the active panes on this computer and shows the matching line under each chat. Archived and other computers' panes are not searched; desktops without content search fall back to matching titles (2026-11-28).
+
+### Changed
+
+- A new Herdr chat offers only the agents installed on that computer; desktops that cannot tell keep the full list (2026-11-28).
 
 ### Fixed
 
+- Requests and thread messages survive a short drop in the relay connection: a request whose answer was lost is retried once with the same idempotency key so the desktop runs it only once, requests no longer wait forever after a silent drop, a gap in the encrypted frame sequence ends the session instead of quietly losing data, and a message that could not be delivered says so and can be sent again with a tap. Settings shows the last connection drop (2026-11-27).
 - The folded thread composer keeps its capsule shape for a single line without attachments. Attachments and drafts that wrap now use the regular panel corners.
-
-### Fixed
-
-- Formulas in assistant replies render as on the desktop: inline `$…# Changelog
-
-All notable changes to this project will be documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-## [Unreleased]
-
-### Added
-
-- The Alma screen lists her past conversations (threads that used to be her main conversation) behind a History button in the header; tap one to open it as a normal thread (Alma Desktop 0.4.910 and later) (2026-11-21).
-
-### Fixed
-
- (such as $\omega(\mathbf q)$, $(1/3,0,1/4)$ or - The folded thread composer keeps its capsule shape for a single line without attachments. Attachments and drafts that wrap now use the regular panel corners.
-
-### Fixed
-
-- Formulas in assistant replies render as on the desktop: inline `$…$` (such as $\omega(\mathbf q)$, $(1/3,0,1/4)$ or $15$, also in table cells) and LaTeX's `\(…\)` and `\[…\]`, which showed as raw text or stray brackets. Money such as "$5 and $10", "$5-$10" or "$1,000" stays plain text, and messages you typed still never render math (2026-11-26).
-
-## [0.1.11] - 2026-11-26
-
-### Added
-
-- The thread composer is one capsule, and holding it talks: there is no voice/keyboard switch any more. The empty box reads "Hold to talk, tap to type". A tap opens the keyboard; press and hold and the capsule fills with colour, then hold-to-talk opens (slide to cancel, edit or lock; release to send or fill in, per Settings → Voice input). Once the box has text, a long press selects and pastes as before. The arrow on the left points down and opens the usual row of attachments, model, reasoning effort and Send below the text (so does starting to type); the composer grows smoothly as one block and the messages above move up, the latest still in view, also when the keyboard opens. Folded, Send shows in the capsule once there is something to send (2026-11-24).
-- Show hidden threads: a filter button beside the Threads and Projects tabs brings back the threads the lists leave out (Alma's work threads, scheduled-task runs and external chats such as Telegram or Discord) in Threads, projects, the project card and GTD, each with a small tag. Off by default; the choice is kept on this device. Search finds them either way (2026-11-25).
-
-### Changed
-
-- Hold to talk: the capsule beside Cancel always offers the other way out from a plain release. Where releasing sends, it reads "Slide here to edit" and puts the text in the input box; where releasing fills in (Herdr's default, or when set in Settings → Voice input), it reads "Slide here to send" and sends. The two exits are never the same any more (2026-11-25).
-- In Alma's conversation, "Show thinking" sits beside her face instead of on a line of its own, with an arrow that turns when opened; opened reasoning hangs off it on a thin rail in smaller, muted type. While she is still thinking the entry reads "Thinking" (2026-11-24).
-
-### Fixed
-
-- A thread's model and reasoning effort could go missing from the composer (an empty Model button, no effort) when the computer's project list or settings failed to load, as in Alma's conversation opened while the connection was still starting; the models now load on their own and are fetched again once the connection is up (2026-11-25).
-- Files Alma sends in her conversation (`alma send file`, end-of-turn results, files she writes) now show as cards you can open or download, as in other threads, and her header has the same menu with the conversation's Files (2026-11-25).5$, also in table cells) and LaTeX's `\(…\)` and `\[…\]`, which showed as raw text or stray brackets. Money such as "$5 and - The folded thread composer keeps its capsule shape for a single line without attachments. Attachments and drafts that wrap now use the regular panel corners.
-
-### Fixed
-
-- Formulas in assistant replies render as on the desktop: inline `$…$` (such as $\omega(\mathbf q)$, $(1/3,0,1/4)$ or $15$, also in table cells) and LaTeX's `\(…\)` and `\[…\]`, which showed as raw text or stray brackets. Money such as "$5 and $10", "$5-$10" or "$1,000" stays plain text, and messages you typed still never render math (2026-11-26).
-
-## [0.1.11] - 2026-11-26
-
-### Added
-
-- The thread composer is one capsule, and holding it talks: there is no voice/keyboard switch any more. The empty box reads "Hold to talk, tap to type". A tap opens the keyboard; press and hold and the capsule fills with colour, then hold-to-talk opens (slide to cancel, edit or lock; release to send or fill in, per Settings → Voice input). Once the box has text, a long press selects and pastes as before. The arrow on the left points down and opens the usual row of attachments, model, reasoning effort and Send below the text (so does starting to type); the composer grows smoothly as one block and the messages above move up, the latest still in view, also when the keyboard opens. Folded, Send shows in the capsule once there is something to send (2026-11-24).
-- Show hidden threads: a filter button beside the Threads and Projects tabs brings back the threads the lists leave out (Alma's work threads, scheduled-task runs and external chats such as Telegram or Discord) in Threads, projects, the project card and GTD, each with a small tag. Off by default; the choice is kept on this device. Search finds them either way (2026-11-25).
-
-### Changed
-
-- Hold to talk: the capsule beside Cancel always offers the other way out from a plain release. Where releasing sends, it reads "Slide here to edit" and puts the text in the input box; where releasing fills in (Herdr's default, or when set in Settings → Voice input), it reads "Slide here to send" and sends. The two exits are never the same any more (2026-11-25).
-- In Alma's conversation, "Show thinking" sits beside her face instead of on a line of its own, with an arrow that turns when opened; opened reasoning hangs off it on a thin rail in smaller, muted type. While she is still thinking the entry reads "Thinking" (2026-11-24).
-
-### Fixed
-
-- A thread's model and reasoning effort could go missing from the composer (an empty Model button, no effort) when the computer's project list or settings failed to load, as in Alma's conversation opened while the connection was still starting; the models now load on their own and are fetched again once the connection is up (2026-11-25).
-- Files Alma sends in her conversation (`alma send file`, end-of-turn results, files she writes) now show as cards you can open or download, as in other threads, and her header has the same menu with the conversation's Files (2026-11-25).0", "$5-- The folded thread composer keeps its capsule shape for a single line without attachments. Attachments and drafts that wrap now use the regular panel corners.
-
-### Fixed
-
-- Formulas in assistant replies render as on the desktop: inline `$…$` (such as $\omega(\mathbf q)$, $(1/3,0,1/4)$ or $15$, also in table cells) and LaTeX's `\(…\)` and `\[…\]`, which showed as raw text or stray brackets. Money such as "$5 and $10", "$5-$10" or "$1,000" stays plain text, and messages you typed still never render math (2026-11-26).
-
-## [0.1.11] - 2026-11-26
-
-### Added
-
-- The thread composer is one capsule, and holding it talks: there is no voice/keyboard switch any more. The empty box reads "Hold to talk, tap to type". A tap opens the keyboard; press and hold and the capsule fills with colour, then hold-to-talk opens (slide to cancel, edit or lock; release to send or fill in, per Settings → Voice input). Once the box has text, a long press selects and pastes as before. The arrow on the left points down and opens the usual row of attachments, model, reasoning effort and Send below the text (so does starting to type); the composer grows smoothly as one block and the messages above move up, the latest still in view, also when the keyboard opens. Folded, Send shows in the capsule once there is something to send (2026-11-24).
-- Show hidden threads: a filter button beside the Threads and Projects tabs brings back the threads the lists leave out (Alma's work threads, scheduled-task runs and external chats such as Telegram or Discord) in Threads, projects, the project card and GTD, each with a small tag. Off by default; the choice is kept on this device. Search finds them either way (2026-11-25).
-
-### Changed
-
-- Hold to talk: the capsule beside Cancel always offers the other way out from a plain release. Where releasing sends, it reads "Slide here to edit" and puts the text in the input box; where releasing fills in (Herdr's default, or when set in Settings → Voice input), it reads "Slide here to send" and sends. The two exits are never the same any more (2026-11-25).
-- In Alma's conversation, "Show thinking" sits beside her face instead of on a line of its own, with an arrow that turns when opened; opened reasoning hangs off it on a thin rail in smaller, muted type. While she is still thinking the entry reads "Thinking" (2026-11-24).
-
-### Fixed
-
-- A thread's model and reasoning effort could go missing from the composer (an empty Model button, no effort) when the computer's project list or settings failed to load, as in Alma's conversation opened while the connection was still starting; the models now load on their own and are fetched again once the connection is up (2026-11-25).
-- Files Alma sends in her conversation (`alma send file`, end-of-turn results, files she writes) now show as cards you can open or download, as in other threads, and her header has the same menu with the conversation's Files (2026-11-25).0" or "- The folded thread composer keeps its capsule shape for a single line without attachments. Attachments and drafts that wrap now use the regular panel corners.
-
-### Fixed
-
-- Formulas in assistant replies render as on the desktop: inline `$…$` (such as $\omega(\mathbf q)$, $(1/3,0,1/4)$ or $15$, also in table cells) and LaTeX's `\(…\)` and `\[…\]`, which showed as raw text or stray brackets. Money such as "$5 and $10", "$5-$10" or "$1,000" stays plain text, and messages you typed still never render math (2026-11-26).
-
-## [0.1.11] - 2026-11-26
-
-### Added
-
-- The thread composer is one capsule, and holding it talks: there is no voice/keyboard switch any more. The empty box reads "Hold to talk, tap to type". A tap opens the keyboard; press and hold and the capsule fills with colour, then hold-to-talk opens (slide to cancel, edit or lock; release to send or fill in, per Settings → Voice input). Once the box has text, a long press selects and pastes as before. The arrow on the left points down and opens the usual row of attachments, model, reasoning effort and Send below the text (so does starting to type); the composer grows smoothly as one block and the messages above move up, the latest still in view, also when the keyboard opens. Folded, Send shows in the capsule once there is something to send (2026-11-24).
-- Show hidden threads: a filter button beside the Threads and Projects tabs brings back the threads the lists leave out (Alma's work threads, scheduled-task runs and external chats such as Telegram or Discord) in Threads, projects, the project card and GTD, each with a small tag. Off by default; the choice is kept on this device. Search finds them either way (2026-11-25).
-
-### Changed
-
-- Hold to talk: the capsule beside Cancel always offers the other way out from a plain release. Where releasing sends, it reads "Slide here to edit" and puts the text in the input box; where releasing fills in (Herdr's default, or when set in Settings → Voice input), it reads "Slide here to send" and sends. The two exits are never the same any more (2026-11-25).
-- In Alma's conversation, "Show thinking" sits beside her face instead of on a line of its own, with an arrow that turns when opened; opened reasoning hangs off it on a thin rail in smaller, muted type. While she is still thinking the entry reads "Thinking" (2026-11-24).
-
-### Fixed
-
-- A thread's model and reasoning effort could go missing from the composer (an empty Model button, no effort) when the computer's project list or settings failed to load, as in Alma's conversation opened while the connection was still starting; the models now load on their own and are fetched again once the connection is up (2026-11-25).
-- Files Alma sends in her conversation (`alma send file`, end-of-turn results, files she writes) now show as cards you can open or download, as in other threads, and her header has the same menu with the conversation's Files (2026-11-25).,000" stays plain text, and messages you typed still never render math (2026-11-26).
 - Skills picked in the desktop composer show as skill chips in user messages instead of a raw `<skillName>` tag; other text in angle brackets, such as `<sha>`, still shows as typed (2026-11-21).
+- Formulas in assistant replies render as on the desktop: inline `$…$` (such as $\omega(\mathbf q)$, $(1/3,0,1/4)$ or $15$, also in table cells) and LaTeX's `\(…\)` and `\[…\]`, which showed as raw text or stray brackets. Money such as "$5 and $10", "$5-$10" or "$1,000" stays plain text, and messages you typed still never render math (2026-11-26).
 
 ## [0.1.11] - 2026-11-26
 
@@ -133,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A thread's model and reasoning effort could go missing from the composer (an empty Model button, no effort) when the computer's project list or settings failed to load, as in Alma's conversation opened while the connection was still starting; the models now load on their own and are fetched again once the connection is up (2026-11-25).
 - Files Alma sends in her conversation (`alma send file`, end-of-turn results, files she writes) now show as cards you can open or download, as in other threads, and her header has the same menu with the conversation's Files (2026-11-25).
+
 ## [0.1.10] - 2026-11-18
 
 ### Added
