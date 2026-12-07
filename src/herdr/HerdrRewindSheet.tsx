@@ -64,12 +64,13 @@ export function HerdrRewindSheet({
   // two rewinds before the button disables.
   const lock = useRef(false)
   const mounted = useRef(true)
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // StrictMode unmounts and remounts once in dev; set it back on remount.
+    mounted.current = true
+    return () => {
       mounted.current = false
-    },
-    [],
-  )
+    }
+  }, [])
 
   // Without a snapshot before this point the answer is known to be `null`,
   // so only ask the desktop when one exists. One answer serves both code
@@ -100,7 +101,7 @@ export function HerdrRewindSheet({
   }, [locale, point.time])
 
   const confirm = async () => {
-    if (!mode || working || lock.current) return
+    if (!mode || working || settled || lock.current) return
     lock.current = true
     void haptic('light')
     setRunning(true)
@@ -119,6 +120,13 @@ export function HerdrRewindSheet({
   }
 
   const note = rewindModeNoteKey(point, agent)
+  // After these the same request can't help: the entry is gone, the message
+  // is gone, or the desktop may already have rewound. Only the user's own
+  // look at the reloaded chat should lead to another try.
+  const settled =
+    failure?.followUp === 'hide' ||
+    failure?.followUp === 'reload' ||
+    failure?.followUp === 'verify'
   const showStop = working || failure?.followUp === 'stop'
   const codePreview =
     !touchesCode(mode) || note ? null : !point.code ? (
@@ -141,7 +149,7 @@ export function HerdrRewindSheet({
       footer={
         <button
           className="danger"
-          disabled={!mode || working || running}
+          disabled={!mode || working || running || settled}
           aria-busy={running || undefined}
           onClick={() => void confirm()}
         >

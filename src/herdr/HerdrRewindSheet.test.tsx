@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { StrictMode, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HerdrRewindSheet } from './HerdrRewindSheet'
 import type {
@@ -242,5 +242,50 @@ describe('HerdrRewindSheet', () => {
       screen.getByRole<HTMLButtonElement>('button', { name: 'agents.stop' })
         .disabled,
     ).toBe(false)
+  })
+
+  it('keeps confirm off after a failure another try cannot fix', async () => {
+    renderSheet({
+      rewind: vi.fn(async () => {
+        throw Object.assign(new Error('gone'), { code: 'message_not_found' })
+      }),
+    })
+    fireEvent.click(confirmButton())
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'agents.rewind.error.messageNotFound',
+    )
+    expect(confirmButton().disabled).toBe(true)
+  })
+
+  it('still shows the preview and failures under StrictMode', async () => {
+    const rewind = vi.fn(async () => {
+      throw Object.assign(new Error('fork exited'), { code: 'rewind_failed' })
+    })
+    render(
+      <StrictMode>
+        <HerdrRewindSheet
+          point={point()}
+          working={false}
+          loadPreview={async () => ({
+            files: 1,
+            insertions: 1,
+            deletions: 0,
+            paths: ['a.ts'],
+          })}
+          rewind={rewind}
+          onStop={vi.fn()}
+          onClose={vi.fn()}
+          onDone={vi.fn()}
+        />
+      </StrictMode>,
+    )
+    expect(
+      await screen.findByText('agents.rewind.sheet.previewFiles {"count":1}'),
+    ).toBeTruthy()
+    fireEvent.click(confirmButton())
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'agents.rewind.error.failed',
+    )
+    await waitFor(() => expect(confirmButton().disabled).toBe(false))
   })
 })
