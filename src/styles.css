@@ -11627,15 +11627,6 @@ html[data-alma-motion] .alma-shell .persona-message {
 .composer[data-folded][data-multiline] .composer-model {
   margin-inline-start: auto;
 }
-.composer-entry > .send,
-.composer-entry > .composer-mic {
-  align-self: center;
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  flex-basis: 32px;
-  border-radius: var(--radius-full);
-}
 /* The mic: a tap dictates, a hold talks, so the press is ours, not a
    scroll, a selection or the callout. */
 .composer .composer-mic {
@@ -11666,6 +11657,33 @@ html[data-alma-motion] .alma-shell .persona-message {
 }
 .composer .composer-mic:active {
   background: var(--gray-a3);
+}
+/* In the entry row the send action is one 32px round slot, mic or Send,
+   so the capsule does not shift when they swap. Comes after the mic's
+   28px base so it wins at the same specificity. */
+.composer-entry > .send,
+.composer-entry > .composer-mic {
+  align-self: center;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  flex-basis: 32px;
+  border-radius: var(--radius-full);
+}
+/* One row never shows the expand button (it appears past 130px, which is
+   wrapped), so the text drops its end padding; the hint stays on one line
+   and ellipsizes rather than wrapping the row. */
+.composer[data-folded]:not([data-multiline]) textarea,
+.composer[data-folded]:not([data-multiline]) .composer-highlight {
+  padding-inline-end: 6px;
+}
+.composer[data-folded] textarea:placeholder-shown {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.composer[data-folded] textarea::placeholder {
+  text-overflow: ellipsis;
 }
 /* The model sheet's fast mode row is the switch; it wears its look. */
 .composer-fast-row[aria-checked='true'] .settings-switch {
