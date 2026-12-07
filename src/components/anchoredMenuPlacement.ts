@@ -70,6 +70,29 @@ export function paneInsets(
   }
 }
 
+/** The status bar and navigation bar heights, as `--safe-top` and `--safe-bottom` resolve. */
+export interface SafeArea {
+  top: number
+  bottom: number
+}
+
+/**
+ * Adds the system bars to a menu's insets, with the usual margin past each,
+ * so an edge-to-edge window never draws the menu under the status bar or
+ * the gesture bar. Pane edges are kept as they are.
+ */
+export function withSafeArea(
+  insets: ViewportInsets | undefined,
+  safe: SafeArea,
+): ViewportInsets {
+  const base = insets ?? { top: 0, right: 0, bottom: 0, left: 0 }
+  return {
+    ...base,
+    top: Math.max(base.top, safe.top + DEFAULT_MARGIN),
+    bottom: Math.max(base.bottom, safe.bottom + DEFAULT_MARGIN),
+  }
+}
+
 export function placeAnchoredMenu(
   anchor: MenuRect,
   menu: MenuSize,

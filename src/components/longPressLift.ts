@@ -332,15 +332,26 @@ function buildPreview(
   lift.append(surface, clip)
 }
 
-/** Bottom of the status bar, as the app's `--safe-top` resolves. */
-function safeTopPx() {
+/**
+ * The status bar and navigation bar heights, as the app's `--safe-top` and
+ * `--safe-bottom` resolve; one probe reads both (its top and its height).
+ */
+export function safeAreaPx() {
   const probe = document.createElement('div')
   probe.style.cssText =
-    'position:fixed;top:var(--safe-top,0px);height:0;visibility:hidden'
+    'position:fixed;top:var(--safe-top,0px);height:var(--safe-bottom,0px);visibility:hidden'
   document.body.append(probe)
-  const top = probe.getBoundingClientRect().top
+  const { top, height } = probe.getBoundingClientRect()
   probe.remove()
-  return Number.isFinite(top) ? top : 0
+  return {
+    top: Number.isFinite(top) ? top : 0,
+    bottom: Number.isFinite(height) ? height : 0,
+  }
+}
+
+/** Bottom of the status bar, as the app's `--safe-top` resolves. */
+function safeTopPx() {
+  return safeAreaPx().top
 }
 
 /**

@@ -21,10 +21,11 @@ import {
   placeAnchoredMenu,
   paneInsets,
   placeMenuBesideLift,
+  withSafeArea,
   type MenuRect,
 } from './anchoredMenuPlacement'
 import { useAnimatedOverlay } from './useAnimatedOverlay'
-import { useLongPressLift } from './longPressLift'
+import { safeAreaPx, useLongPressLift } from './longPressLift'
 
 export type AnchoredMenuItem =
   | { type: 'separator'; key?: string }
@@ -150,7 +151,10 @@ export function AnchoredMenu({
     const size = { width: menuBox.width, height: menuBox.height }
     const viewport = { width: window.innerWidth, height: window.innerHeight }
     const pane = boundsSelector ? paneAt(anchor, boundsSelector) : undefined
-    const insets = pane ? paneInsets(pane, viewport.width) : undefined
+    const insets = withSafeArea(
+      pane ? paneInsets(pane, viewport.width) : undefined,
+      safeAreaPx(),
+    )
     const placement = lifted
       ? placeMenuBesideLift(anchor, lifted, size, viewport, insets)
       : placeAnchoredMenu(anchor, size, viewport, insets)

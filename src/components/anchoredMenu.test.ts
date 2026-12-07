@@ -5,6 +5,7 @@ import {
   paneInsets,
   placeAnchoredMenu,
   placeMenuBesideLift,
+  withSafeArea,
 } from './anchoredMenuPlacement'
 
 describe('full-width menu triggers', () => {
@@ -214,6 +215,67 @@ describe('menus inside one pane of the split layout', () => {
         viewport,
       ),
     ).toMatchObject({ left: 204, originX: 'right' })
+  })
+})
+
+describe('menus clear of the status bar and navigation bar', () => {
+  const viewport = { width: 400, height: 800 }
+  const menu = { width: 240, height: 300 }
+  const safe = { top: 32, bottom: 24 }
+
+  it('keeps the usual margin past each safe area', () => {
+    expect(withSafeArea(undefined, safe)).toEqual({
+      top: 40,
+      right: 0,
+      bottom: 32,
+      left: 0,
+    })
+  })
+
+  it('keeps pane edges and the larger of two top or bottom insets', () => {
+    expect(
+      withSafeArea({ top: 60, right: 8, bottom: 0, left: 368 }, safe),
+    ).toEqual({ top: 60, right: 8, bottom: 32, left: 368 })
+  })
+
+  it('never places a menu under the status bar', () => {
+    const placement = placeAnchoredMenu(
+      { left: 100, right: 100, top: 700, bottom: 700 },
+      { width: 240, height: 690 },
+      viewport,
+      withSafeArea(undefined, safe),
+    )
+    expect(placement.top).toBe(40)
+  })
+
+  it('never places a menu under the navigation bar', () => {
+    const placement = placeAnchoredMenu(
+      { left: 100, right: 100, top: 600, bottom: 600 },
+      menu,
+      viewport,
+      withSafeArea(undefined, safe),
+    )
+    // Below has 768 - 600 = 168, above has 560: it opens above.
+    expect(placement).toMatchObject({ placement: 'above', top: 296 })
+    const low = placeAnchoredMenu(
+      { left: 100, right: 100, top: 400, bottom: 400 },
+      menu,
+      viewport,
+      withSafeArea(undefined, safe),
+    )
+    expect(low.top + menu.height).toBeLessThanOrEqual(viewport.height - 32)
+  })
+
+  it('keeps a menu beside a lifted row inside the safe areas', () => {
+    const placement = placeMenuBesideLift(
+      { left: 100, right: 100, top: 700, bottom: 700 },
+      { left: 16, right: 384, top: 650, bottom: 760 },
+      menu,
+      viewport,
+      withSafeArea(undefined, safe),
+    )
+    expect(placement.top).toBeGreaterThanOrEqual(40)
+    expect(placement.top + menu.height).toBeLessThanOrEqual(768)
   })
 })
 
