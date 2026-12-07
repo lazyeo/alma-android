@@ -34,7 +34,6 @@ import {
   ArrowLeft,
   ArrowUp,
   Brain,
-  Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -167,10 +166,7 @@ import {
   subagentEventContext,
 } from './subagentLive'
 import {
-  effortLabel,
-  groupModelsByProvider,
   normalizeEffortForModel,
-  reasoningEffortsForModel,
   shortModelName,
   supportsFastMode,
   supportsReasoningEffort,
@@ -517,7 +513,6 @@ const RESYNC_INTERVAL_MS = 3000
 // Send read as one control row.
 const COMPOSER_ICON = { size: 16, strokeWidth: 2 } as const
 
-type OptionsSheet = 'model' | 'effort' | null
 type ProjectMove =
   | { workspaceId: string; status: 'moving' | 'moved' }
   | { workspaceId: string; status: 'error'; message: string }
@@ -688,8 +683,6 @@ function ThreadView({
   const [fastMode, setFastMode] = useState<boolean | null>(
     initialCachedThread?.fastMode ?? null,
   )
-  const [optionsSheet, setOptionsSheet] = useState<OptionsSheet>(null)
-  const selectedModelRef = useRef<HTMLButtonElement>(null)
   const draft = useThreadDraft(pairing.id, threadId)
   const composerReferences = useComposerReferences({
     api,
@@ -1476,14 +1469,6 @@ function ThreadView({
     () => models.find((candidate) => candidate.id === model),
     [models, model],
   )
-  const modelGroups = useMemo(
-    () => groupModelsByProvider(models, settings.chat?.modelUsageHistory ?? {}),
-    [models, settings],
-  )
-  const effortOptions = useMemo(
-    () => reasoningEffortsForModel(selectedModel),
-    [selectedModel],
-  )
   const effectiveFastMode =
     fastMode ?? selectedModel?.capabilities.defaultServiceTier === 'priority'
   const roots = useMemo(() => rootRows(messages), [messages])
@@ -1737,12 +1722,6 @@ function ThreadView({
     void load('foreground-ready')
   }, [link.online, socketIsReady, load])
 
-  useEffect(() => {
-    if (optionsSheet === 'model') {
-      selectedModelRef.current?.scrollIntoView({ block: 'center' })
-    }
-  }, [optionsSheet])
-
   async function saveOptions(updates: {
     model?: string
     reasoningEffort?: 'off' | ReasoningEffort
@@ -1767,7 +1746,6 @@ function ThreadView({
     setModel(nextModel)
     setReasoningEffort(nextEffort)
     if (!supportsFastMode(nextMeta)) setFastMode(null)
-    setOptionsSheet(null)
     try {
       await saveOptions(updates)
     } catch (optionsError) {
@@ -1782,7 +1760,6 @@ function ThreadView({
 
   async function selectEffort(nextEffort: 'off' | ReasoningEffort) {
     setReasoningEffort(nextEffort)
-    setOptionsSheet(null)
     try {
       await saveOptions({ reasoningEffort: nextEffort })
     } catch (optionsError) {
@@ -3495,81 +3472,6 @@ function ThreadView({
             onCompact={compact}
             onClose={() => setContextOpen(false)}
           />
-        ) : null}
-        {optionsSheet === 'model' ? (
-          <BottomSheet
-            title={t('composer.model')}
-            className="model-sheet"
-            onClose={() => setOptionsSheet(null)}
-          >
-            {modelGroups.map((group) => (
-              <div className="sheet-group" key={group.provider}>
-                <h3>{group.provider}</h3>
-                <div className="sheet-list">
-                  {group.models.map((candidate) => {
-                    const current = candidate.id === model
-                    return (
-                      <button
-                        ref={current ? selectedModelRef : undefined}
-                        className={`sheet-row${current ? ' selected' : ''}`}
-                        aria-current={current ? 'true' : undefined}
-                        key={candidate.id}
-                        onClick={() => {
-                          void haptic('selection')
-                          void selectModel(candidate.id)
-                        }}
-                      >
-                        <span className="sheet-row-copy">
-                          <span>{candidate.name}</span>
-                          <small>{candidate.modelId}</small>
-                        </span>
-                        {current ? (
-                          <Check
-                            className="sheet-row-check"
-                            size={18}
-                            strokeWidth={2}
-                          />
-                        ) : null}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            ))}
-          </BottomSheet>
-        ) : null}
-        {optionsSheet === 'effort' ? (
-          <BottomSheet
-            title={t('composer.effort.title')}
-            className="effort-sheet"
-            onClose={() => setOptionsSheet(null)}
-          >
-            <div className="sheet-list">
-              {effortOptions.map((effort) => {
-                const current = effort === reasoningEffort
-                return (
-                  <button
-                    className={`sheet-row compact${current ? ' selected' : ''}`}
-                    aria-current={current ? 'true' : undefined}
-                    key={effort}
-                    onClick={() => {
-                      void haptic('selection')
-                      void selectEffort(effort)
-                    }}
-                  >
-                    <span>{effortLabel(effort)}</span>
-                    {current ? (
-                      <Check
-                        className="sheet-row-check"
-                        size={18}
-                        strokeWidth={2}
-                      />
-                    ) : null}
-                  </button>
-                )
-              })}
-            </div>
-          </BottomSheet>
         ) : null}
         {openedRef ? (
           <RefCardSheet
