@@ -8,7 +8,7 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import { AgentPaneRow, AgentsBoard, AgentsList } from './AgentsBoard'
+import { AgentPaneRow, AgentsBoard, AgentsRecentList } from './AgentsBoard'
 
 const openPane = vi.fn()
 const openWorkspace = vi.fn()
@@ -95,27 +95,58 @@ describe('workspace header actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'agents.newAgentTab' }))
     expect(openNewAgentTab).toHaveBeenCalledWith(workspace)
   })
+})
 
-  it('opens list workspace management from the title and new-agent action', () => {
-    render(
+describe('AgentsRecentList', () => {
+  const now = Date.now()
+  const pane = (id: string, title: string, lastChangedAt?: number) => ({
+    id,
+    workspaceId: 'workspace-1',
+    agent: 'agy',
+    status: 'idle',
+    title,
+    ...(lastChangedAt === undefined ? {} : { lastChangedAt }),
+  })
+
+  it('groups panes by recent activity and names each pane workspace', () => {
+    const { container } = render(
       <MemoryRouter>
-        <AgentsList
+        <AgentsRecentList
           desktopId="desktop"
-          workspaces={[workspace]}
-          mutedWorkspaces={[]}
-          onSetWorkspaceMuted={() => undefined}
+          workspaces={[
+            {
+              id: 'workspace-1',
+              label: 'Mobile',
+              panes: [
+                pane('old', 'Old task', now - 30 * 86_400_000),
+                pane('new', 'Migrate Firebase Extension', now),
+              ],
+            },
+          ]}
         />
       </MemoryRouter>,
     )
 
-    const actions = screen.getAllByRole('button', {
-      name: 'agents.workspaceActions',
-    })
-    fireEvent.click(actions[0])
-    expect(openWorkspace).toHaveBeenCalledWith(workspace)
-    expect(actions).toHaveLength(2)
-    fireEvent.click(screen.getByRole('button', { name: 'agents.newAgentTab' }))
-    expect(openNewAgentTab).toHaveBeenCalledWith(workspace)
+    const groups = [...container.querySelectorAll('.agent-workspace')]
+    expect(
+      groups.map((group) => group.querySelector('h2')?.textContent),
+    ).toEqual(['agents.timeGroup.today', 'agents.timeGroup.earlier'])
+    const firstRow = groups[0].querySelector('.agent-pane-copy')!
+    expect(firstRow.firstElementChild?.textContent).toBe(
+      'Migrate Firebase Extension',
+    )
+    expect(firstRow.querySelector('.agent-pane-workspace')?.textContent).toBe(
+      'Mobile',
+    )
+  })
+
+  it('shows an empty state without panes', () => {
+    render(
+      <MemoryRouter>
+        <AgentsRecentList desktopId="desktop" workspaces={[]} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('agents.recentEmpty')).toBeTruthy()
   })
 })
 
@@ -141,7 +172,7 @@ describe('AgentPaneRow blocked quick answer', () => {
     expect(container.querySelector('.agent-mark.muted')).toBeTruthy()
   })
 
-  it('shows a distinct task title as a secondary line', () => {
+  it('shows a distinct human detail as a secondary line', () => {
     const { container } = render(
       <MemoryRouter>
         <AgentPaneRow
@@ -151,20 +182,26 @@ describe('AgentPaneRow blocked quick answer', () => {
             workspaceId: 'workspace-1',
             agent: 'codex',
             status: 'idle',
-            title: 'Implementation',
+            title: 'Add latest task titles',
+            detail: 'Implementation',
             turnTitle: 'Add latest task titles',
           }}
         />
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('Add latest task titles')).toBeTruthy()
-    expect(container.querySelector('.agent-pane-turn-title')).toBeTruthy()
+    expect(
+      container.querySelector('.agent-pane-copy')?.firstElementChild
+        ?.textContent,
+    ).toBe('Add latest task titles')
+    expect(container.querySelector('.agent-pane-turn-title')?.textContent).toBe(
+      'Implementation',
+    )
   })
 
   it.each([
     ['absent', undefined],
-    ['equal to the title', 'Implementation'],
+    ['the title itself', 'Implementation'],
   ])(
     'does not add a secondary line when the task title is %s',
     (_, turnTitle) => {
@@ -232,7 +269,8 @@ describe('AgentPaneRow blocked quick answer', () => {
     await waitFor(() =>
       expect(screen.getByText('Run this command?')).toBeTruthy(),
     )
-    expect(screen.getAllByText('Ship safer command approvals')).toHaveLength(2)
+    // Only the blocked card names the task; the row title is the pane's own.
+    expect(screen.getAllByText('Ship safer command approvals')).toHaveLength(1)
     expect(api.readHerdrPane).toHaveBeenCalledWith('pane-1', 'text', {
       source: 'visible',
     })

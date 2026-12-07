@@ -1,4 +1,4 @@
-import { LayoutList, MonitorUp, PanelsTopLeft, Plus } from 'lucide-react'
+import { History, MonitorUp, PanelsTopLeft, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { desktopScreenPath } from '../desktopRoutes'
@@ -12,7 +12,7 @@ import {
   saveSelectedWorkspace,
   type AgentsViewMode,
 } from './agentsBoardModel'
-import { AgentsBoard, AgentsList } from './AgentsBoard'
+import { AgentsBoard, AgentsRecentList } from './AgentsBoard'
 import { AgentsSearch } from './AgentsSearch'
 import { AgentsState, herdrReady } from './AgentsScreen'
 import { HerdrComputerSwitcher } from './HerdrComputerSwitcher'
@@ -88,7 +88,7 @@ function AgentsSidebarContent({
   }, [decodedDesktopId, selectedPaneId, workspaces])
 
   const changeMode = () => {
-    const next = mode === 'board' ? 'list' : 'board'
+    const next = mode === 'recent' ? 'workspaces' : 'recent'
     setMode(next)
     saveAgentsViewMode(next)
   }
@@ -111,16 +111,16 @@ function AgentsSidebarContent({
         <button
           className="header-icon-button"
           aria-label={
-            mode === 'board'
-              ? t('agents.showListView')
-              : t('agents.showBoardView')
+            mode === 'recent'
+              ? t('agents.groupByWorkspace')
+              : t('agents.groupByTime')
           }
           onClick={changeMode}
         >
-          {mode === 'board' ? (
-            <LayoutList size={18} />
-          ) : (
+          {mode === 'recent' ? (
             <PanelsTopLeft size={18} />
+          ) : (
+            <History size={18} />
           )}
         </button>
         {state?.desktopOnline ? (
@@ -158,7 +158,7 @@ function AgentsSidebarContent({
           selectedPaneId={selectedPaneId}
           compact
         >
-          {!state ? null : mode === 'board' ? (
+          {!state ? null : mode === 'workspaces' ? (
             <AgentsBoard
               desktopId={decodedDesktopId}
               workspaces={ordered}
@@ -172,15 +172,11 @@ function AgentsSidebarContent({
               }
             />
           ) : (
-            <AgentsList
+            <AgentsRecentList
               desktopId={decodedDesktopId}
               workspaces={workspaces}
               selectedPaneId={selectedPaneId}
-              mutedWorkspaces={state?.mutedWorkspaces ?? []}
               compact
-              onSetWorkspaceMuted={(workspaceId, muted) =>
-                void setWorkspaceMuted(decodedDesktopId, workspaceId, muted)
-              }
             />
           )}
         </AgentsSearch>

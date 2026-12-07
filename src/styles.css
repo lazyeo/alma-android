@@ -9914,25 +9914,40 @@ dialog:focus,
   flex-direction: column;
   gap: 3px;
 }
-.agent-pane-heading {
-  justify-content: space-between;
+/* Same reading order as thread rows: the human title owns the first line
+   (up to two), then agent, workspace and time on one meta line. */
+.agent-pane-title {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--gray-12);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .agent-pane-copy strong,
-.agent-pane-title,
+.agent-pane-workspace,
 .agent-pane-turn-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .agent-pane-copy strong {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
+  flex: 0 0 auto;
+  max-width: 50%;
+  font-weight: var(--weight-medium);
   text-transform: capitalize;
 }
+.agent-pane-workspace {
+  min-width: 0;
+}
+.agent-pane-copy strong,
+.agent-pane-workspace,
 .agent-pane-copy small,
-.agent-pane-title,
 .agent-pane-turn-title {
-  color: var(--text-secondary);
+  color: var(--muted-foreground);
   font-size: var(--text-xs);
 }
 .agent-pane-turn-title {
@@ -9945,6 +9960,7 @@ dialog:focus,
 }
 .agent-pane-copy small {
   flex: 0 0 auto;
+  margin-left: auto;
 }
 .agent-status-badge {
   flex: 0 0 auto;

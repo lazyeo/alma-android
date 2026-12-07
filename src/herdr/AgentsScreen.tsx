@@ -1,5 +1,5 @@
 import {
-  LayoutList,
+  History,
   LoaderCircle,
   MonitorUp,
   PanelsTopLeft,
@@ -19,7 +19,7 @@ import {
   saveSelectedWorkspace,
   type AgentsViewMode,
 } from './agentsBoardModel'
-import { AgentsBoard, AgentsList } from './AgentsBoard'
+import { AgentsBoard, AgentsRecentList } from './AgentsBoard'
 import { AgentsSearch } from './AgentsSearch'
 import { useHerdr, type DesktopHerdrState } from './HerdrProvider'
 import { AgentsManageProvider, useAgentsManage } from './AgentsManage'
@@ -80,7 +80,7 @@ function AgentsScreenContent({
   }, [decodedDesktopId, workspaces])
 
   const changeMode = () => {
-    const next = mode === 'board' ? 'list' : 'board'
+    const next = mode === 'recent' ? 'workspaces' : 'recent'
     setMode(next)
     saveAgentsViewMode(next)
   }
@@ -106,16 +106,16 @@ function AgentsScreenContent({
             <button
               className="header-icon-button"
               aria-label={
-                mode === 'board'
-                  ? t('agents.showListView')
-                  : t('agents.showBoardView')
+                mode === 'recent'
+                  ? t('agents.groupByWorkspace')
+                  : t('agents.groupByTime')
               }
               onClick={changeMode}
             >
-              {mode === 'board' ? (
-                <LayoutList size={19} />
-              ) : (
+              {mode === 'recent' ? (
                 <PanelsTopLeft size={19} />
+              ) : (
+                <History size={19} />
               )}
             </button>
             {state?.desktopOnline ? (
@@ -153,7 +153,7 @@ function AgentsScreenContent({
           desktopId={decodedDesktopId}
           workspaces={workspaces}
         >
-          {!herdrReady(state) ? null : mode === 'board' ? (
+          {!herdrReady(state) ? null : mode === 'workspaces' ? (
             <AgentsBoard
               desktopId={decodedDesktopId}
               workspaces={ordered}
@@ -165,13 +165,9 @@ function AgentsScreenContent({
               }
             />
           ) : (
-            <AgentsList
+            <AgentsRecentList
               desktopId={decodedDesktopId}
               workspaces={workspaces}
-              mutedWorkspaces={state?.mutedWorkspaces ?? []}
-              onSetWorkspaceMuted={(workspaceId, muted) =>
-                void setWorkspaceMuted(decodedDesktopId, workspaceId, muted)
-              }
             />
           )}
         </AgentsSearch>

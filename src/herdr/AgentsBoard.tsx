@@ -6,7 +6,7 @@ import {
   Plus,
   Moon,
 } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { desktopAgentPanePath } from '../desktopRoutes'
 import { useT } from '../i18n'
@@ -19,7 +19,10 @@ import {
   type AgentWorkspaceModel,
   type BlockedPrompt,
 } from './model'
-import type { WorkspaceSwitcherItem } from './agentsBoardModel'
+import {
+  groupPanesByTime,
+  type WorkspaceSwitcherItem,
+} from './agentsBoardModel'
 import { AgentMark } from './AgentMark'
 import { useAgentsManage } from './AgentsManage'
 import { Highlight } from '../components/Highlight'
@@ -41,6 +44,8 @@ interface LivePaneRowProps {
   selected?: boolean
   compact?: boolean
   searchMatch?: { query: string; snippet: string }
+  /** Names the workspace in lists that mix workspaces. */
+  workspaceLabel?: string
 }
 
 interface RecoveryPaneRow {
@@ -86,6 +91,7 @@ function LiveAgentPaneRow({
   selected,
   compact = false,
   searchMatch,
+  workspaceLabel,
 }: LivePaneRowProps) {
   const t = useT()
   const navigate = useNavigate()
@@ -147,11 +153,12 @@ function LiveAgentPaneRow({
         agent={pane.agent}
         mark={pane.sessionAgent ?? pane.agent}
         title={pane.title}
+        workspaceLabel={workspaceLabel}
         subtitle={
           searchMatch ? (
             <Highlight text={searchMatch.snippet} query={searchMatch.query} />
           ) : (
-            turnTitle
+            pane.detail
           )
         }
         subtitleClassName={
@@ -218,6 +225,7 @@ function AgentPaneRowBody({
   agent,
   mark,
   title,
+  workspaceLabel,
   subtitle,
   subtitleClassName,
   changed,
@@ -232,6 +240,7 @@ function AgentPaneRowBody({
   agent: string
   mark: string
   title: string
+  workspaceLabel?: string
   subtitle?: ReactNode
   subtitleClassName?: string
   changed?: string
@@ -262,11 +271,15 @@ function AgentPaneRowBody({
       {indicator}
       <AgentMark agent={mark} small muted={!selected} />
       <span className="agent-pane-copy">
+        {/* Title first and alone, like thread rows; agent and time are meta. */}
+        <span className="agent-pane-title">{title}</span>
         <span className="agent-pane-heading">
           <strong>{agent}</strong>
+          {workspaceLabel ? (
+            <span className="agent-pane-workspace">{workspaceLabel}</span>
+          ) : null}
           {changed ? <small>{changed}</small> : null}
         </span>
-        <span className="agent-pane-title">{title}</span>
         {subtitle ? (
           <span
             className={`agent-pane-turn-title${subtitleClassName ? ` ${subtitleClassName}` : ''}`}
@@ -409,88 +422,73 @@ export function AgentsBoard({
   )
 }
 
-export function AgentsList({
+/**
+ * Every pane on the computer, newest activity first, under Today / Previous
+ * 7 Days / Earlier. Workspace actions live in the workspaces view.
+ */
+export function AgentsRecentList({
   desktopId,
   workspaces,
   selectedPaneId,
-  mutedWorkspaces,
   compact = false,
-  onSetWorkspaceMuted,
 }: {
   desktopId: string
   workspaces: AgentWorkspaceModel[]
   selectedPaneId?: string
-  mutedWorkspaces: string[]
   compact?: boolean
-  onSetWorkspaceMuted(workspaceId: string, muted: boolean): void
 }) {
   const t = useT()
   const manage = useAgentsManage()
-  if (!workspaces.length) return <p className="empty">{t('agents.empty')}</p>
+  const groups = useMemo(
+    () => groupPanesByTime(workspaces, Date.now()),
+    [workspaces],
+  )
+  const starting = manage.startingWorkspaceId ? (
+    <section className="agent-workspace">
+      <div className="agent-pane-list">
+        <div className="agent-pane-row agent-starting-row" aria-live="polite">
+          <LoaderCircle className="spinner" size={16} />
+          <span>{t('agents.starting')}</span>
+        </div>
+      </div>
+    </section>
+  ) : null
+  if (!groups.length)
+    return (
+      <>
+        {starting}
+        <p className="empty">{t('agents.recentEmpty')}</p>
+      </>
+    )
   return (
     <div className={`agents-list${compact ? ' compact' : ''}`}>
-      {workspaces.map((workspace) => {
-        const muted = mutedWorkspaces.includes(workspace.id)
-        return (
-          <section className="agent-workspace" key={workspace.id}>
-            <header>
-              <button
-                className="agent-workspace-title"
-                aria-label={t('agents.workspaceActions')}
-                onClick={() => manage.openWorkspace(workspace)}
-              >
-                <h2>{workspace.label}</h2>
-                <span>
-                  {t('agents.sessionCount', { count: workspace.panes.length })}
-                </span>
-              </button>
-              <div className="agent-header-actions">
-                <button
-                  className="quiet-icon-button"
-                  aria-label={muted ? t('agents.unmute') : t('agents.mute')}
-                  onClick={() => onSetWorkspaceMuted(workspace.id, !muted)}
-                >
-                  {muted ? <BellOff size={17} /> : <BellRing size={17} />}
-                </button>
-                <button
-                  className="quiet-icon-button"
-                  aria-label={t('agents.newAgentTab')}
-                  onClick={() => manage.openNewAgentTab(workspace)}
-                >
-                  <Plus size={18} />
-                </button>
-                <button
-                  className="quiet-icon-button"
-                  aria-label={t('agents.workspaceActions')}
-                  onClick={() => manage.openWorkspace(workspace)}
-                >
-                  <MoreHorizontal size={18} />
-                </button>
-              </div>
-            </header>
-            <div className="agent-pane-list">
-              {manage.startingWorkspaceId === workspace.id ? (
-                <div
-                  className="agent-pane-row agent-starting-row"
-                  aria-live="polite"
-                >
-                  <LoaderCircle className="spinner" size={16} />
-                  <span>{t('agents.starting')}</span>
-                </div>
-              ) : null}
-              {workspace.panes.map((pane) => (
-                <AgentPaneRow
-                  desktopId={desktopId}
-                  pane={pane}
-                  selected={pane.id === selectedPaneId}
-                  compact={compact}
-                  key={pane.id}
-                />
-              ))}
-            </div>
-          </section>
-        )
-      })}
+      {starting}
+      {groups.map((group) => (
+        <section
+          className="agent-workspace"
+          key={group.id}
+          aria-label={t(`agents.timeGroup.${group.id}`)}
+        >
+          <header>
+            <h2>{t(`agents.timeGroup.${group.id}`)}</h2>
+            <span>
+              {t('agents.sessionCount', { count: group.panes.length })}
+            </span>
+          </header>
+          <div className="agent-pane-list">
+            {group.panes.map(({ pane, workspaceLabel }) => (
+              <AgentPaneRow
+                desktopId={desktopId}
+                pane={pane}
+                workspaceLabel={workspaceLabel}
+                selected={pane.id === selectedPaneId}
+                compact={compact}
+                key={pane.id}
+              />
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   )
 }

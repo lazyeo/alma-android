@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Thread, project and Herdr agent lists give titles their own line (up to two lines), so narrow split lists stay readable. Herdr sessions are named by their task instead of the launch command, and the agents list now groups sessions by Today, Previous 7 Days and Earlier; the workspace view is one tap away (2026-12-08).
+
 ### Added
 
 - Herdr chat messages have a long-press menu to copy, select or quote them. On your own messages it can also rewind the agent to before that message: pick code and conversation, conversation only or code only, see which files would change, and confirm. The message text goes back into an empty message box, or a notice offers to put it back. Desktops without rewind (before Alma Desktop 0.4.1363) and agents that cannot rewind just don't show it (2026-12-07).

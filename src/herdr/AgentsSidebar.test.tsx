@@ -81,6 +81,8 @@ describe('AgentsSidebar project selection', () => {
         clear: () => values.clear(),
       },
     })
+    // These cases cover the workspace switcher, which is opt-in now.
+    values.set('alma.agents.grouping', 'workspaces')
   })
 
   it('keeps a user-selected project across fresh snapshots and follows pane navigation', async () => {
