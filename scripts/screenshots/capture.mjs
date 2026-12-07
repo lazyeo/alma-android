@@ -6193,6 +6193,52 @@ async function holdRow(page, title) {
 
 // GTD first batch: segments, favorites, autoTodo, inbox fold, swipe, and the
 // Threads header Crystals entry. All data is the synthetic fixture.
+
+// The Herdr agents search uses the shared thread search pill: no browser
+// border or focus ring, in both schemes, empty, focused and with a query.
+async function assertBareSearchInput(page, selector) {
+  const style = await page.locator(selector).evaluate((input) => {
+    const s = getComputedStyle(input)
+    return {
+      border: s.borderTopWidth,
+      outline: s.outlineStyle === 'none' ? '0px' : s.outlineWidth,
+    }
+  })
+  if (style.border !== '0px' || style.outline !== '0px')
+    throw new Error(`search input keeps a frame: ${JSON.stringify(style)}`)
+}
+const agentsSearchShots = ['dark', 'light'].flatMap((colorScheme) =>
+  ['empty', 'focus', 'query'].map((state) => ({
+    file: `agents-search-${state}-${colorScheme}-412.png`,
+    viewport: PHONE,
+    colorScheme,
+    route: '/d/fixture-desktop/agents',
+    language: 'en',
+    ready: '.agents-search input',
+    safeInsets: true,
+    async act(page) {
+      const input = page.locator('.agents-search input')
+      if (state !== 'empty') await input.focus()
+      if (state === 'query') await input.fill('fix')
+      await assertBareSearchInput(page, '.agents-search input')
+    },
+  })),
+)
+const threadsSearchShots = ['dark', 'light'].map((colorScheme) => ({
+  file: `threads-search-focus-${colorScheme}-412.png`,
+  viewport: PHONE,
+  colorScheme,
+  route: DESKTOP,
+  language: 'en',
+  ready: '.thread-list-header',
+  safeInsets: true,
+  async act(page) {
+    await page.getByRole('button', { name: 'Search' }).first().click()
+    await page.locator('.thread-header-search input').focus()
+    await assertBareSearchInput(page, '.thread-header-search input')
+  },
+}))
+
 // Agents board/list/split shots (feat/agents-board).
 const agentsBoardShots = ['en', 'zh'].flatMap((lang) => [
   {
@@ -6317,6 +6363,8 @@ const agentsStateShots = [
 
 const herdrShots = [
   ...agentsBoardShots,
+  ...agentsSearchShots,
+  ...threadsSearchShots,
   ...herdrManageShots,
   ...agentsStateShots,
   ...['en', 'zh'].flatMap((lang) => {
