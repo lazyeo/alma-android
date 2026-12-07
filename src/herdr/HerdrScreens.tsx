@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import {
   lazy,
+  memo,
   Suspense,
   useCallback,
   useEffect,
@@ -175,22 +176,41 @@ type RewindPointsState = { key: string } & (
   | { status: 'failed' }
 )
 
-/** One chat message; its own component because hooks can't run in a map. */
-function HerdrChatMessage({
+type MessageCapabilities = ComponentProps<typeof MessageView>['capabilities']
+
+/**
+ * One chat message; its own component because hooks can't run in a map.
+ * Memoized with stable props only: the agent screen re-renders on every
+ * keystroke and sheet toggle, and rendering a long transcript again each
+ * time stalled the main thread for hundreds of ms on mid-range phones.
+ */
+const HerdrChatMessage = memo(function HerdrChatMessage({
   row,
   onActions,
-  ...props
-}: Omit<
-  ComponentProps<typeof MessageView>,
-  'row' | 'onActions' | 'longPressProps'
-> & {
+  capabilities,
+  onAnswer,
+}: {
   row: HerdrMessageRow
   onActions(row: HerdrMessageRow): void
+  capabilities: MessageCapabilities
+  /** Set only on the newest unanswered question while input is free. */
+  onAnswer?: (label: string) => void
 }) {
   const press = useLongPress(() => onActions(row), { preview: true })
   // Long-press only: Herdr rows have no visible "…" button.
-  return <MessageView {...props} row={row} longPressProps={press} />
-}
+  return (
+    <MessageView
+      row={row}
+      capabilities={capabilities}
+      longPressProps={press}
+      below={
+        row.questions ? (
+          <AgentQuestions questions={row.questions} onAnswer={onAnswer} />
+        ) : undefined
+      }
+    />
+  )
+})
 
 export { AgentsScreen } from './AgentsScreen'
 
@@ -1113,6 +1133,17 @@ function AgentPaneContent({
     setSending(false)
     setSendingWake(false)
   }
+  const messageCapabilities = useMemo<MessageCapabilities>(
+    () => ({
+      renderMarkdown: (text, options) => (
+        <MarkdownContent text={text} math={options?.math} />
+      ),
+      renderImage: (source, name) => (
+        <RelayImage api={api} source={source} name={name} />
+      ),
+    }),
+    [api],
+  )
   const send = async (text = draft, skipMenuGuard = false) => {
     const prompt = text.trim()
     const pendingAttachments = view === 'chat' ? attachments : []
@@ -1236,6 +1267,14 @@ function AgentPaneContent({
       finishInput()
     }
   }
+  // Rows get one stable answer handler so they can skip re-rendering; it
+  // always calls the latest send.
+  const sendRef = useRef(send)
+  sendRef.current = send
+  const answerQuestion = useCallback(
+    (label: string) => void sendRef.current(label),
+    [],
+  )
   const closeMenuAndSend = async () => {
     const text = pendingMenuSend
     if (text === null || inputBusy) return
@@ -1415,50 +1454,41 @@ function AgentPaneContent({
               </div>
             </aside>
           ) : null}
-          {view === 'chat' ? (
-            <div className="agent-chat" aria-live="polite">
-              {start > 0 ? (
-                <button
-                  className="quiet-text-button agent-load-older"
-                  onClick={loadOlder}
-                >
-                  {t('agents.loadOlder')}
-                </button>
-              ) : null}
-              {rows.map((row) => (
-                <HerdrChatMessage
-                  key={row.id}
-                  row={row}
-                  onActions={openActions}
-                  capabilities={{
-                    renderMarkdown: (text, options) => (
-                      <MarkdownContent text={text} math={options?.math} />
-                    ),
-                    renderImage: (source, name) => (
-                      <RelayImage api={api} source={source} name={name} />
-                    ),
-                  }}
-                  below={
-                    row.questions ? (
-                      <AgentQuestions
-                        questions={row.questions}
-                        onAnswer={
-                          row.id === answerableId && !inputBusy
-                            ? (label) => void send(label)
-                            : undefined
-                        }
-                      />
-                    ) : undefined
-                  }
-                />
-              ))}
-              {queued.map((item) => (
-                <article className="agent-message queued" key={item.id}>
-                  {item.text}
-                </article>
-              ))}
-            </div>
-          ) : (
+          {/* The chat stays mounted under the terminal: mounting a long
+              transcript again on every switch back was a ~100 ms stall. */}
+          <div
+            className="agent-chat"
+            aria-live="polite"
+            hidden={view !== 'chat'}
+          >
+            {start > 0 ? (
+              <button
+                className="quiet-text-button agent-load-older"
+                onClick={loadOlder}
+              >
+                {t('agents.loadOlder')}
+              </button>
+            ) : null}
+            {rows.map((row) => (
+              <HerdrChatMessage
+                key={row.id}
+                row={row}
+                onActions={openActions}
+                capabilities={messageCapabilities}
+                onAnswer={
+                  row.id === answerableId && !inputBusy
+                    ? answerQuestion
+                    : undefined
+                }
+              />
+            ))}
+            {queued.map((item) => (
+              <article className="agent-message queued" key={item.id}>
+                {item.text}
+              </article>
+            ))}
+          </div>
+          {view === 'terminal' ? (
             <div className="agent-terminal-workspace">
               {chatUnsupported ? (
                 <p className="agent-terminal-note">
@@ -1573,7 +1603,7 @@ function AgentPaneContent({
                 <TerminalKeyRow disabled={inputBusy} onKey={sendTerminalKey} />
               )}
             </div>
-          )}
+          ) : null}
           {error ? <p className="settings-error agent-error">{error}</p> : null}
         </div>
         {wakingOnOpen || sendingWake ? (

@@ -10203,6 +10203,9 @@ dialog:focus,
   flex-direction: column;
   gap: 10px;
 }
+.agent-chat[hidden] {
+  display: none;
+}
 .agent-chat > .message {
   flex: none;
 }

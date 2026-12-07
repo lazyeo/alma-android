@@ -159,8 +159,13 @@ vi.mock('../layout/ScopedRootHeader', () => ({
     </header>
   ),
 }))
+// Counts transcript renders: typing must not render the rows again.
+const markdownRenders = vi.hoisted(() => ({ count: 0 }))
 vi.mock('../screens/MarkdownContent', () => ({
-  MarkdownContent: ({ text }: { text: string }) => <span>{text}</span>,
+  MarkdownContent: ({ text }: { text: string }) => {
+    markdownRenders.count += 1
+    return <span>{text}</span>
+  },
 }))
 vi.mock('../terminal/TerminalView', () => ({
   TerminalView: ({ frame }: { frame?: { text?: string } }) => (
@@ -465,6 +470,39 @@ describe('AgentPaneScreen pane navigation', () => {
     await waitFor(() =>
       expect(api.sendHerdrPaneKeys).toHaveBeenCalledWith('pane-b', ['esc']),
     )
+  })
+
+  it('does not render transcript rows again while typing', async () => {
+    paneId = 'pane-b'
+    chatItems = [
+      { id: 'u1', kind: 'user', text: 'Run the checks.' },
+      { id: 'a1', kind: 'assistant', text: 'All good.' },
+    ]
+    render(<AgentPaneScreen />)
+    await waitFor(() => expect(screen.getByText('All good.')).toBeTruthy())
+    const composer = screen.getByRole('textbox', { name: 'agents.message' })
+    const before = markdownRenders.count
+
+    fireEvent.change(composer, { target: { value: 'h' } })
+    fireEvent.change(composer, { target: { value: 'he' } })
+
+    expect(markdownRenders.count).toBe(before)
+  })
+
+  it('keeps the chat mounted while the terminal is shown', async () => {
+    paneId = 'pane-b'
+    render(<AgentPaneScreen />)
+    await waitFor(() =>
+      expect(screen.getByText('Pane B transcript')).toBeTruthy(),
+    )
+    const before = markdownRenders.count
+
+    fireEvent.click(screen.getByRole('button', { name: 'agents.terminal' }))
+    fireEvent.click(screen.getByRole('button', { name: 'agents.chat' }))
+
+    expect(screen.getByText('Pane B transcript')).toBeTruthy()
+    // Returning to chat must not mount the transcript again.
+    expect(markdownRenders.count).toBe(before)
   })
 
   it('renders chat and terminal as one segmented view switch', async () => {
