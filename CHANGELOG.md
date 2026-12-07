@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Nothing yet.
+
+## [0.1.12] - 2026-12-07
+
+### Added
+
 - The Alma screen lists her past conversations (threads that used to be her main conversation) behind a History button in the header; tap one to open it as a normal thread (Alma Desktop 0.4.910 and later) (2026-11-21).
 - Herdr archived chats: chats the desktop archived (or that you archive from a tab's menu) are listed under "Archived (N)" below the agents, grouped by workspace, where you can reopen or remove them. A tab's menu can also put its agent to sleep or wake it, and sleeping agents show a moon instead of their status; sending to a sleeping agent wakes it. Desktops without archiving hide these actions (2026-11-28).
 - Search Herdr: the search box above the agents list finds text in the active panes on this computer and shows the matching line under each chat. Archived and other computers' panes are not searched; desktops without content search fall back to matching titles (2026-11-28).
@@ -22,7 +28,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The folded thread composer keeps its capsule shape for a single line without attachments. Attachments and drafts that wrap now use the regular panel corners.
 - Skills picked in the desktop composer show as skill chips in user messages instead of a raw `<skillName>` tag; other text in angle brackets, such as `<sha>`, still shows as typed (2026-11-21).
 - Formulas in assistant replies render as on the desktop: inline `$…$` (such as $\omega(\mathbf q)$, $(1/3,0,1/4)$ or $15$, also in table cells) and LaTeX's `\(…\)` and `\[…\]`, which showed as raw text or stray brackets. Money such as "$5 and $10", "$5-$10" or "$1,000" stays plain text, and messages you typed still never render math (2026-11-26).
-
 ## [0.1.11] - 2026-11-26
 
 ### Added
@@ -290,7 +295,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Foldable layouts, a frosted screen transition, optional Shizuku live hinge-angle input, and an estimated fallback.
 - Foreground-lifetime local notifications for completed replies and pending approvals; no push service is used.
 
-[Unreleased]: https://github.com/lazyeo/alma-android/compare/v0.1.11...HEAD
+[Unreleased]: https://github.com/lazyeo/alma-android/compare/v0.1.12...HEAD
 [0.1.0]: https://github.com/lazyeo/alma-android/releases/tag/v0.1.0
 [0.1.1]: https://github.com/lazyeo/alma-android/compare/v0.1.0...v0.1.1
 [0.1.2]: https://github.com/lazyeo/alma-android/compare/v0.1.1...v0.1.2
@@ -303,3 +308,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.1.9]: https://github.com/lazyeo/alma-android/compare/v0.1.8...v0.1.9
 [0.1.10]: https://github.com/lazyeo/alma-android/compare/v0.1.9...v0.1.10
 [0.1.11]: https://github.com/lazyeo/alma-android/compare/v0.1.10...v0.1.11
+[0.1.12]: https://github.com/lazyeo/alma-android/compare/v0.1.11...v0.1.12
