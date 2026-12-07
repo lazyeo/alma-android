@@ -138,6 +138,12 @@ describe('createDeletedRows', () => {
     ])
   })
 
+  it('drops a late single-row update for a deleted message', () => {
+    const deleted = createDeletedRows({ now: () => 0 })
+    deleted.add('b')
+    expect(deleted.filter([row('b', { parentId: 'a' })])).toEqual([])
+  })
+
   it('returns the same array when nothing deleted is in it', () => {
     const deleted = createDeletedRows({ now: () => 0 })
     deleted.add('z')

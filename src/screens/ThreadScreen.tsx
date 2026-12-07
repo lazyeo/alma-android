@@ -1419,7 +1419,12 @@ function ThreadView({
         })
       }
       if (event.type === 'message_updated') {
-        commitRows(accumulatorRef.current.sync(rowsRef.current, [data], false))
+        // A late update must not bring back a row deleted moments ago.
+        const updated = deletedRows.filter([data])
+        if (updated.length)
+          commitRows(
+            accumulatorRef.current.sync(rowsRef.current, updated, false),
+          )
       }
       // Deleted here, on another device or on the desktop.
       if (event.type === 'message_deleted' && typeof data.id === 'string') {
@@ -2664,10 +2669,14 @@ function ThreadView({
               ),
             ),
           send: (value, op) => api.setMessageReaction(row.id, value, op),
-          confirm: (updated) =>
-            commitRows(
-              accumulatorRef.current.sync(rowsRef.current, [updated], false),
-            ),
+          confirm: (updated) => {
+            // The reaction may settle after the message was deleted.
+            const rows = deletedRows.filter([updated])
+            if (rows.length)
+              commitRows(
+                accumulatorRef.current.sync(rowsRef.current, rows, false),
+              )
+          },
         },
       )
       // A 409 (full, or a race with another device) settles on the next
