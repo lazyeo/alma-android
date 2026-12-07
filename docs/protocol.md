@@ -178,7 +178,9 @@ DELETE /api/messages/:messageId
 
 Both take a message's **row id**, the database id such as `thread-1--msg-1` that reactions and version switching also use, not the nested `message.id`. Rows the phone shows before the desktop has them (optimistic or pending sends) and sub-agent rows have no usable row id here and would get 404.
 
-**Verified (read in desktop 0.4.1847 `server.mjs`, not called).** Both routes are registered in that build; there is no `DELETE /api/threads/:id/messages/:messageId`. The claim that desktop 0.4.1694 and later have branch is unverified: only 0.4.1847 was read. A desktop without a route answers through the `/api/*` catch-all with 404 `{ error: "Route not found", path }`. The phone checks for that body (`isRouteMissing`) rather than any 404, because both routes also answer 404 for a missing thread or message; only the catch-all means the desktop is too old.
+**Verified (read in desktop 0.4.1847 `server.mjs`, not called).** Both routes are registered in that build; there is no `DELETE /api/threads/:id/messages/:messageId`. The claim that desktop 0.4.1694 and later have branch is unverified: only 0.4.1847 was read. In that build an unmatched `/api/*` path answers through the catch-all with 404 `{ error: "Route not found", path }`.
+
+**Inferred.** An older desktop without these routes answers the same way, because its catch-all is assumed to match 0.4.1847's; no older build was read. The phone checks for that body (`isRouteMissing`) rather than any 404, because both routes also answer 404 for a missing thread or message; only the catch-all means the desktop is too old.
 
 Branch request and response:
 
