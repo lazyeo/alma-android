@@ -76,8 +76,6 @@ const SAME_IN_BOTH = new Set<string>([
   // "tokens" is the usual term in Chinese model UIs.
   'composer.context.tokens',
   'composer.context.tokensOf',
-  // Mode/feature names desktop Alma also leaves in English.
-  'composer.fast',
   'thread.crew.title',
   // Product name is intentionally unchanged in both locales.
   'nav.agents',

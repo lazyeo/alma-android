@@ -33,125 +33,137 @@ function renderComposer(props: Partial<Props> = {}) {
   }
 }
 
-const more = () => screen.getByRole('button', { name: 'More options' })
 const attach = () => screen.queryByRole('button', { name: 'Attach' })
 const send = () => screen.queryByRole('button', { name: 'Send message' })
-const box = () => screen.getByPlaceholderText('Message')
+const mic = () => screen.queryByRole('button', { name: 'Dictate' })
+const box = () => document.querySelector('textarea')!
+const entry = () => document.querySelector('.composer-entry')!
+const follows = (a: Node, b: Node) =>
+  Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+const voice = (charging = false) => ({
+  textHold: {} as never,
+  mic: { onClick: vi.fn() } as never,
+  hint: 'Hold to talk, tap to type',
+  view: null,
+  charging,
+})
+
+const MODELS = [
+  {
+    id: 'p1:claude-opus',
+    modelId: 'claude-opus',
+    name: 'Claude Opus',
+    provider: 'Anthropic',
+    providerId: 'p1',
+    capabilities: {
+      reasoning: true,
+      reasoningLevels: ['low', 'high'],
+      serviceTiers: ['priority'],
+    },
+  },
+  {
+    id: 'p1:claude-haiku',
+    modelId: 'claude-haiku',
+    name: 'Claude Haiku',
+    provider: 'Anthropic',
+    providerId: 'p1',
+    capabilities: {},
+  },
+] as unknown as Props['models']
 
 afterEach(cleanup)
 
-describe('the collapsible composer', () => {
-  it('starts as one capsule, its options folded away', () => {
+describe('the folded composer', () => {
+  it('is one row: attach, the capsule, the model and the send action', () => {
+    renderComposer({
+      models: MODELS,
+      model: 'p1:claude-opus',
+      voice: voice(),
+    })
+    const row = entry()
+    const chip = screen.getByRole('button', { name: /Claude Opus/ })
+    for (const control of [attach()!, box(), chip, mic()!])
+      expect(row.contains(control)).toBe(true)
+    expect(follows(attach()!, box())).toBe(true)
+    expect(follows(box(), chip)).toBe(true)
+    expect(follows(chip, mic()!)).toBe(true)
+  })
+
+  it('has no options arrow and no hidden options row', () => {
     renderComposer()
-    expect(more().getAttribute('aria-expanded')).toBe('false')
-    expect(attach()).toBeNull()
-    expect(document.querySelector('.composer')?.getAttribute('data-open')).toBe(
-      'false',
-    )
+    expect(screen.queryByRole('button', { name: /options/i })).toBeNull()
+    expect(document.querySelector('.composer-fold')).toBeNull()
+    expect(document.querySelector('.composer-more')).toBeNull()
   })
 
-  it('opens the attachment, model and effort row from the arrow', () => {
-    renderComposer()
-    fireEvent.click(more())
-    expect(
-      screen
-        .getByRole('button', { name: 'Fewer options' })
-        .getAttribute('aria-expanded'),
-    ).toBe('true')
-    expect(attach()).not.toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Fewer options' }))
-    expect(attach()).toBeNull()
+  // One tap on + is the attachment control itself: no arrow first.
+  it('offers the attachment control at rest, without focusing the box', () => {
+    const onAttach = vi.fn()
+    renderComposer({
+      attachmentControl: (
+        <button type="button" onClick={onAttach}>
+          Attach
+        </button>
+      ),
+    })
+    fireEvent.click(attach()!)
+    expect(onAttach).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).not.toBe(box())
   })
 
-  it('opens downward into the usual layout: text first, options and Send below', () => {
-    renderComposer({ value: 'hi', disabled: false })
-    fireEvent.click(more())
-    const capsule = document.querySelector('.composer-entry')!
-    const row = document.querySelector('.composer-controls')!
-    expect(
-      capsule.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(row.contains(send())).toBe(true)
-    expect(capsule.contains(send())).toBe(false)
+  it('names the model and its effort on the chip, showing only the model', () => {
+    renderComposer({
+      models: MODELS,
+      model: 'p1:claude-opus',
+      effort: 'high',
+    })
+    const chip = screen.getByRole('button', {
+      name: 'Model: Claude Opus, reasoning effort: High',
+    })
+    expect(chip.textContent).toBe('Claude Opus')
   })
 
-  it('points its arrow the way the row opens: down, then up to close', () => {
-    renderComposer()
-    // One down chevron; CSS turns it up while [aria-expanded='true'].
-    expect(more().querySelector('.lucide-chevron-down')).not.toBeNull()
-    expect(more().querySelector('.lucide-chevron-up')).toBeNull()
-    fireEvent.click(more())
-    const less = screen.getByRole('button', { name: 'Fewer options' })
-    expect(less.getAttribute('aria-expanded')).toBe('true')
-    expect(less.querySelector('.lucide-chevron-down')).not.toBeNull()
-  })
-
-  it('grows the composer itself below the text, never over the messages', () => {
-    renderComposer()
-    const composer = document.querySelector('.composer')!
-    const fold = document.querySelector('.composer-fold')!
-    // In the composer's own flow, after the capsule: the composer grows.
-    expect(fold.parentElement).toBe(composer)
-    expect(
-      document.querySelector('.composer-entry')!.compareDocumentPosition(fold) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(fold.getAttribute('data-open')).toBe('false')
-    expect(fold.getAttribute('aria-hidden')).toBe('true')
-    expect(fold.hasAttribute('inert')).toBe(true)
-    fireEvent.click(more())
-    expect(fold.getAttribute('data-open')).toBe('true')
-    expect(fold.hasAttribute('aria-hidden')).toBe(false)
-    expect(fold.hasAttribute('inert')).toBe(false)
-  })
-
-  it('keeps the folded row mounted, so the attachment control keeps state', () => {
-    renderComposer()
-    const row = document.querySelector('.composer-controls')
-    fireEvent.click(more())
-    expect(document.querySelector('.composer-controls')).toBe(row)
-  })
-
-  it('opens by itself once the box is focused for typing', () => {
-    renderComposer()
-    fireEvent.focus(box())
-    expect(attach()).not.toBeNull()
-  })
-
-  it('shows Send only when there is something to send', () => {
-    const { rerender } = renderComposer()
+  it('shows the mic while there is nothing to send, and Send once there is', () => {
+    const { rerender } = renderComposer({ voice: voice() })
+    expect(mic()).not.toBeNull()
     expect(send()).toBeNull()
-    rerender({ value: 'hi', disabled: false })
+    rerender({ voice: voice(), value: 'hi', disabled: false })
+    expect(mic()).toBeNull()
     expect(send()).not.toBeNull()
   })
 
-  it('folds back into the capsule once a message is sent', () => {
-    const { onSend } = renderComposer({ value: 'hi', disabled: false })
-    fireEvent.focus(box())
-    fireEvent.click(send()!)
-    expect(onSend).toHaveBeenCalledTimes(1)
-    expect(attach()).toBeNull()
+  it('shows Send for attachments alone, not the mic', () => {
+    renderComposer({ voice: voice(), empty: false, disabled: false })
+    expect(mic()).toBeNull()
+    expect(send()).not.toBeNull()
   })
 
-  it.each(['open', 'folded'])(
-    'keeps the editor focused until Send is clicked in the %s composer',
-    (state) => {
-      const onSend = vi.fn(() => expect(document.activeElement).toBe(box()))
-      renderComposer({ value: 'hi', disabled: false, onSend })
-      box().focus()
-      fireEvent.focus(box())
-      if (state === 'folded')
-        fireEvent.click(screen.getByRole('button', { name: 'Fewer options' }))
+  it('keeps a disabled Send where there is no voice input (web)', () => {
+    renderComposer()
+    expect(mic()).toBeNull()
+    expect(send()?.hasAttribute('disabled')).toBe(true)
+  })
 
-      const button = send()!
-      expect(fireEvent.mouseDown(button, { button: 0 })).toBe(false)
-      expect(document.activeElement).toBe(box())
-      expect(onSend).not.toHaveBeenCalled()
-      fireEvent.click(button)
-      expect(onSend).toHaveBeenCalledTimes(1)
-      expect(document.activeElement).not.toBe(box())
-    },
-  )
+  it('wires the mic to the voice input', () => {
+    const input = voice()
+    renderComposer({ voice: input })
+    fireEvent.click(mic()!)
+    expect((input.mic as { onClick: () => void }).onClick).toHaveBeenCalled()
+  })
+
+  it('keeps the editor focused until Send is clicked', () => {
+    const onSend = vi.fn(() => expect(document.activeElement).toBe(box()))
+    renderComposer({ value: 'hi', disabled: false, onSend })
+    box().focus()
+    const button = send()!
+    expect(fireEvent.mouseDown(button, { button: 0 })).toBe(false)
+    expect(document.activeElement).toBe(box())
+    expect(onSend).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    expect(onSend).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).not.toBe(box())
+  })
 
   it('leaves an IME candidate in the editor until composition ends', () => {
     const onEnd = vi.fn()
@@ -164,7 +176,6 @@ describe('the collapsible composer', () => {
     fireEvent.compositionStart(box())
     fireEvent.click(send()!)
     expect(onSend).not.toHaveBeenCalled()
-    expect(attach()).not.toBeNull()
 
     rerender({ value: '你' })
     fireEvent.compositionEnd(box(), { data: '你' })
@@ -173,20 +184,8 @@ describe('the collapsible composer', () => {
     expect(onSend).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps its options open where it does not fold (a new thread)', () => {
-    renderComposer({ collapsible: false })
-    expect(screen.queryByRole('button', { name: 'More options' })).toBeNull()
-    expect(attach()).not.toBeNull()
-  })
-
   it('fills the capsule while a long press charges', () => {
-    const voice = {
-      textHold: {} as never,
-      hint: 'Hold to talk, tap to type',
-      view: null,
-      charging: true,
-    }
-    renderComposer({ voice })
+    renderComposer({ voice: voice(true) })
     const capsule = document.querySelector('[data-hold-area]')
     expect(capsule?.getAttribute('data-charging')).toBe('true')
     expect(
@@ -194,43 +193,83 @@ describe('the collapsible composer', () => {
     ).toBe('Hold to talk, tap to type')
   })
 
-  // The opened row is the composer's one options row: the thread's models
-  // and effort, with the same sheets and callbacks.
-  it('opens onto the real model list and a working effort switch', () => {
-    const models = [
-      {
-        id: 'p1:claude-opus',
-        modelId: 'claude-opus',
-        name: 'Claude Opus',
-        provider: 'Anthropic',
-        providerId: 'p1',
-        capabilities: { reasoning: true, reasoningLevels: ['low', 'high'] },
-      },
-      {
-        id: 'p1:claude-haiku',
-        modelId: 'claude-haiku',
-        name: 'Claude Haiku',
-        provider: 'Anthropic',
-        providerId: 'p1',
-        capabilities: {},
-      },
-    ] as unknown as Props['models']
-    const onEffortChange = vi.fn()
-    const onModelChange = vi.fn()
+  // The full-screen editor is for typing: no hold, no mic.
+  it('offers no mic in the full-screen editor', () => {
+    renderComposer({ voice: voice(), expanded: true })
+    expect(mic()).toBeNull()
+  })
+})
+
+describe('the composer that does not fold (a new thread)', () => {
+  it('puts attach, project and model below the text, the send action last', () => {
     renderComposer({
-      models,
+      collapsible: false,
+      models: MODELS,
+      model: 'p1:claude-opus',
+      projects: [{ id: 'w1', name: 'Alma', path: '/alma' }] as never,
+      projectId: 'w1',
+      onProjectChange: vi.fn(),
+      voice: voice(),
+    })
+    const row = document.querySelector('.composer-controls')!
+    expect(follows(entry(), row)).toBe(true)
+    const project = screen.getByRole('button', { name: /Alma/ })
+    const chip = screen.getByRole('button', { name: /Claude Opus/ })
+    for (const control of [attach()!, project, chip, mic()!])
+      expect(row.contains(control)).toBe(true)
+    expect(follows(attach()!, project)).toBe(true)
+    expect(follows(project, chip)).toBe(true)
+    expect(follows(chip, mic()!)).toBe(true)
+  })
+})
+
+describe('the model sheet', () => {
+  function openSheet(props: Partial<Props> = {}) {
+    const handlers = {
+      onEffortChange: vi.fn(),
+      onModelChange: vi.fn(),
+      onFastModeChange: vi.fn(),
+    }
+    renderComposer({
+      models: MODELS,
       model: 'p1:claude-opus',
       effort: 'low',
-      onEffortChange,
-      onModelChange,
+      ...handlers,
+      ...props,
     })
-    fireEvent.click(more())
-    fireEvent.click(screen.getByRole('button', { name: /Claude Opus/ }))
-    expect(screen.getByText('Claude Haiku')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Model: / }))
+    return handlers
+  }
+
+  it('switches the model', () => {
+    const { onModelChange } = openSheet()
     fireEvent.click(screen.getByText('Claude Haiku'))
     expect(onModelChange).toHaveBeenCalledWith('p1:claude-haiku')
-    fireEvent.click(screen.getByRole('button', { name: /Reasoning effort/i }))
-    fireEvent.click(screen.getByRole('button', { name: /High/ }))
+  })
+
+  it('holds the reasoning effort, with no separate effort chip', () => {
+    const { onEffortChange } = openSheet()
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain('Reasoning effort')
+    fireEvent.click(screen.getByRole('button', { name: 'High' }))
     expect(onEffortChange).toHaveBeenCalledWith('high')
+    expect(document.querySelector('.composer .lucide-brain')).toBeNull()
+  })
+
+  it('holds the fast mode switch, with no separate fast chip', () => {
+    const { onFastModeChange } = openSheet({ fastMode: false })
+    expect(document.querySelector('.fast-chip')).toBeNull()
+    const toggle = screen.getByRole('switch', { name: 'Fast mode' })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(toggle)
+    expect(onFastModeChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers no effort or fast mode for a model without them', () => {
+    openSheet({ model: 'p1:claude-haiku' })
+    expect(screen.getByRole('dialog').textContent).not.toContain(
+      'Reasoning effort',
+    )
+    expect(screen.queryByRole('switch', { name: 'Fast mode' })).toBeNull()
   })
 })

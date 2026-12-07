@@ -11,7 +11,6 @@ export const composer: CatalogShape<typeof source> = {
   model: '模型',
   effort: {
     title: '推理程度',
-    current: '推理程度：{effort}',
     levels: {
       off: '关闭',
       low: '低',
@@ -23,12 +22,12 @@ export const composer: CatalogShape<typeof source> = {
     },
   },
   fastMode: '快速模式',
-  fast: 'Fast',
   send: '发送消息',
   queueFollowUp: '加入排队',
-  options: {
-    show: '更多选项',
-    hide: '收起选项',
+  dictate: '听写',
+  modelChip: {
+    plain: '模型：{model}',
+    withEffort: '模型：{model}，推理程度：{effort}',
   },
   uploading: '正在上传…',
   attachments: {

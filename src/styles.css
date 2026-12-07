@@ -3401,18 +3401,6 @@ select:focus-visible {
 .composer-chip:active {
   transform: scale(0.94);
 }
-.fast-chip {
-  border-radius: var(--radius-full);
-  color: var(--muted-foreground);
-}
-.fast-chip[aria-pressed='true'] {
-  background: var(--accent-3);
-  color: var(--accent-11);
-}
-/* Brief confirmation when fast mode turns on; the toggle saves instantly. */
-.fast-chip[aria-pressed='true'] svg {
-}
-
 .composer-chip span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4437,8 +4425,7 @@ html[data-nav-motion='shared-composer']::view-transition-new(root) {
 @media (prefers-reduced-motion: reduce) {
   .spinner,
   .pulse,
-  .reasoning.live summary,
-  .fast-chip[aria-pressed='true'] svg {
+  .reasoning.live summary {
     animation: none;
   }
   ::view-transition-old(root),
@@ -11589,83 +11576,103 @@ html[data-alma-motion] .alma-shell .persona-message {
 }
 /* Only a folded single-line draft without attachments or other panels is
    a capsule. Taller layouts keep the shared shell's panel radius. */
-.composer-shell:has(> .composer[data-open='false']:not([data-multiline])):not(
+.composer-shell:has(> .composer[data-folded]:not([data-multiline])):not(
     :has(> :not(.composer), > .composer > .attachment-tray)
   ) {
   border-radius: var(--radius-full);
 }
-.composer[data-open='false'] {
+.composer[data-folded] {
   padding: 0;
 }
-/* The thread composer's options open below the text by growing in height,
-   so the composer rises as one block and the list above gives way; nothing
-   is laid over the messages. Closed, the fold also takes back the gap above
-   it. Visibility (discrete) stays visible until a close ends. */
-.composer[data-open] {
-  transition: padding var(--dur-panel) var(--ease-out);
-}
-.composer-fold {
-  display: grid;
-  grid-template-rows: 0fr;
-  margin-top: calc(-1 * var(--composer-toolbar-gap));
-  margin-inline: calc(-1 * var(--composer-pad-x));
-  margin-bottom: 0;
-  visibility: hidden;
-  transition:
-    grid-template-rows var(--dur-panel) var(--ease-out),
-    margin-top var(--dur-panel) var(--ease-out),
-    margin-bottom var(--dur-panel) var(--ease-out),
-    visibility var(--dur-panel) var(--ease-out);
-}
-.composer-fold[data-open='true'] {
-  grid-template-rows: 1fr;
-  margin-top: 0;
-  margin-bottom: calc(-1 * var(--composer-pad-bottom));
-  visibility: visible;
-}
-/* Clip the animated track, not the padded row: the hit slop stays inside
-   the clip once open, and the track can still shrink to zero when closed. */
-.composer-fold-clip {
-  min-height: 0;
-  overflow: hidden;
-}
-.composer-fold-clip > .composer-controls {
-  padding: 6px var(--composer-pad-x) var(--composer-pad-bottom);
-}
-@media (prefers-reduced-motion: reduce) {
-  .composer[data-open],
-  .composer-fold {
-    transition-duration: var(--dur-reduced);
-  }
-}
-.composer[data-open='false'] > .composer-entry {
+/* A thread's composer at rest is one row: attach, the text box, the model
+   and the send action, each one tap away. */
+.composer[data-folded] > .composer-entry {
   align-items: center;
   padding: 6px;
-  border-radius: var(--radius-full);
 }
-.composer-more {
-  flex: 0 0 auto;
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
-  border-radius: var(--radius-full);
-  color: var(--muted-foreground);
-}
-.composer-more svg {
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-.composer-more[aria-expanded='true'] svg {
-  transform: rotate(180deg);
-}
-.composer-entry > .send {
-  /* A multiline draft must not leave a dead corner below Send. */
-  align-self: flex-end;
+.composer[data-folded] > .composer-entry > .attach {
+  align-self: center;
   width: 32px;
   min-width: 32px;
   height: 32px;
   flex-basis: 32px;
   border-radius: var(--radius-full);
+  color: var(--muted-foreground);
+}
+.composer[data-folded] .composer-input {
+  border-radius: var(--radius-full);
+}
+/* The model name gives way before the text box does. */
+.composer[data-folded] .composer-model {
+  flex: 0 1 auto;
+  max-width: 40%;
+  height: 32px;
+  min-height: 32px;
+  border-radius: var(--radius-full);
+  color: var(--muted-foreground);
+}
+/* A wrapped draft takes the full width on top, the controls a row below
+   (attach at the start, model and send at the end), so typing room is not
+   squeezed on a narrow phone. */
+.composer[data-folded][data-multiline] > .composer-entry {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 6px;
+}
+.composer[data-folded][data-multiline] .composer-input {
+  order: -1;
+  flex: 1 0 100%;
+  border-radius: var(--radius-inner-composer);
+}
+.composer[data-folded][data-multiline] .composer-model {
+  margin-inline-start: auto;
+}
+.composer-entry > .send,
+.composer-entry > .composer-mic {
+  align-self: center;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  flex-basis: 32px;
+  border-radius: var(--radius-full);
+}
+/* The mic: a tap dictates, a hold talks, so the press is ours, not a
+   scroll, a selection or the callout. */
+.composer .composer-mic {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  flex: 0 0 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner-composer);
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.composer-mic,
+.agent-mic {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.composer .composer-mic::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.composer .composer-mic:active {
+  background: var(--gray-a3);
+}
+/* The model sheet's fast mode row is the switch; it wears its look. */
+.composer-fast-row[aria-checked='true'] .settings-switch {
+  background: var(--primary);
+}
+.composer-fast-row[aria-checked='true'] .settings-switch span {
+  transform: translateX(16px);
 }
 /* A finger resting on the empty box charges its capsule up to the hold
    over the long-press delay; let go early and it drains. */

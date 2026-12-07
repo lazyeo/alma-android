@@ -14,44 +14,53 @@ const styles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
 describe('shared composer layout', () => {
   it('renders the attachment tray above the textarea and outside the toolbar', () => {
     expect(composerSource).toContain('{attachmentTray}')
-    // The capsule (the text box's entry row) renders after the tray, and
-    // the options row opens below the capsule, as the composer always was.
+    // The entry row (the text box and, folded, its controls) renders after
+    // the tray; a composer that does not fold has its controls below it.
     expect(composerSource.indexOf('{attachmentTray}')).toBeLessThan(
       composerSource.indexOf('className="composer-entry"'),
     )
     expect(composerSource.indexOf('className="composer-entry"')).toBeLessThan(
-      composerSource.indexOf('{options}'),
+      composerSource.indexOf('{controls}'),
     )
     expect(startSource).toContain('attachmentTray=')
   })
 
-  // Folded, the options row closes to no height and is not seen; it opens
-  // by growing below the text, never laid over the messages.
-  it('folds the options row away in height, hidden while closed', () => {
-    expect(composerSource).toContain('className="composer-fold"')
+  // Folded, the row is attach, the capsule, the model and the send action:
+  // no arrow and no hidden options row in between.
+  it('folds into one row: attach, capsule, model, then mic or Send', () => {
+    const order = [
+      '{folds ? attachmentControl : null}',
+      'className="composer-input"',
+      '{folds ? modelChip : null}',
+      '{folds ? sendAction : null}',
+    ].map((marker) => composerSource.indexOf(marker))
+    expect(order.every((index) => index > 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(composerSource).toContain('<ComposerSendAction')
+  })
+
+  it('has no options arrow or folding options row left', () => {
+    for (const source of [composerSource, styles]) {
+      expect(source).not.toContain('composer-more')
+      expect(source).not.toContain('composer-fold')
+    }
+  })
+
+  it('gives a wrapped folded draft the full width above its controls', () => {
     expect(styles).toMatch(
-      /\.composer-fold \{[^}]*grid-template-rows: 0fr;[^}]*visibility: hidden;/s,
+      /\.composer\[data-folded\]\[data-multiline\] > \.composer-entry \{[^}]*flex-wrap: wrap;/s,
     )
     expect(styles).toMatch(
-      /\.composer-fold\[data-open='true'\] \{[^}]*grid-template-rows: 1fr;/s,
-    )
-    expect(styles).toMatch(
-      /\.composer-fold-clip \{[^}]*min-height: 0;[^}]*overflow: hidden;/s,
-    )
-    expect(styles).not.toMatch(
-      /\.composer-fold[^{]*\{[^}]*position: (absolute|fixed)/s,
+      /\.composer\[data-folded\]\[data-multiline\] \.composer-input \{[^}]*order: -1;[^}]*flex: 1 0 100%;/s,
     )
   })
 
-  it('reserves the toolbar hit slop inside its animated clip', () => {
+  it('lets the folded model chip shorten instead of overflowing', () => {
     expect(styles).toMatch(
-      /\.composer-fold \{[^}]*margin-inline: calc\(-1 \* var\(--composer-pad-x\)\);/s,
+      /\.composer\[data-folded\] \.composer-model \{[^}]*flex: 0 1 auto;[^}]*max-width: 40%;/s,
     )
     expect(styles).toMatch(
-      /\.composer-fold-clip > \.composer-controls \{[^}]*padding: 6px var\(--composer-pad-x\) var\(--composer-pad-bottom\);/s,
-    )
-    expect(styles).toMatch(
-      /\.composer \.composer-controls > \.send::before \{[^}]*inset-inline-end: calc\(-1 \* var\(--composer-pad-x\)\);[^}]*inset-block-end: calc\(-1 \* var\(--composer-pad-bottom\)\);/s,
+      /\.composer-chip span \{[^}]*text-overflow: ellipsis;/s,
     )
   })
 

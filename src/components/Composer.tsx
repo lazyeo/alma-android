@@ -1,4 +1,4 @@
-import { ArrowUp, Brain, Check, ChevronDown, ListPlus, Zap } from 'lucide-react'
+import { ArrowUp, Check, ChevronDown, ListPlus } from 'lucide-react'
 import {
   useEffect,
   useMemo,
@@ -18,6 +18,7 @@ import {
   supportsReasoningEffort,
 } from '../screens/modelOptions'
 import { BottomSheet } from './BottomSheet'
+import { ComposerSendAction } from './ComposerSendAction'
 import { useT } from '../i18n'
 import type { VoiceInput } from '../speech/VoiceInput'
 
@@ -47,24 +48,30 @@ type ComposerProps = {
   disabled?: boolean
   sending?: boolean
   generating?: boolean
+  /**
+   * Nothing typed and nothing attached: the mic takes Send's place. By
+   * default, an empty text box (a composer with attachments says so).
+   */
+  empty?: boolean
   leading?: ReactNode
   /** Full-screen editor mode: the textarea fills the available height. */
   expanded?: boolean
   inputBackdrop?: ReactNode
   trailing?: ReactNode
   /**
-   * Folds into a one-line capsule, its options row opening from an arrow
-   * (a thread's composer). Off, the options always show (a new thread).
+   * Folds into one row around the text box: attach, the box, the model and
+   * Send (a thread's composer). Off, the controls sit below the text with
+   * the project (a new thread).
    */
   collapsible?: boolean
-  /** Voice input: the text box's long press, its hint and the hold view. */
-  voice?: Pick<VoiceInput, 'textHold' | 'hint' | 'view' | 'charging'>
+  /** Voice input: the text box's long press, the mic, its hint and view. */
+  voice?: Pick<VoiceInput, 'textHold' | 'mic' | 'hint' | 'view' | 'charging'>
   textareaRef?: React.RefObject<HTMLTextAreaElement>
   onTextareaKeyDown?(event: KeyboardEvent<HTMLTextAreaElement>): boolean | void
   textareaProps?: React.TextareaHTMLAttributes<HTMLTextAreaElement>
 }
 
-type Sheet = 'project' | 'model' | 'effort' | null
+type Sheet = 'project' | 'model' | null
 
 export function Composer({
   value,
@@ -86,6 +93,7 @@ export function Composer({
   disabled,
   sending,
   generating,
+  empty = !value.trim(),
   leading,
   expanded = false,
   inputBackdrop,
@@ -104,10 +112,10 @@ export function Composer({
   const selected = models.find((candidate) => candidate.id === model)
   const groups = useMemo(() => groupModelsByProvider(models), [models])
   const project = projects.find((candidate) => candidate.id === projectId)
-  // A collapsible composer rests as one capsule; its options row (attach,
-  // model, effort, Send) opens below it from the arrow, or by itself when
-  // typing starts, giving back the usual layout.
-  const [open, setOpen] = useState(false)
+  const efforts = reasoningEffortsForModel(selected)
+  const offersFastMode = supportsFastMode(selected) && Boolean(onFastModeChange)
+  // A collapsible composer rests as one row: attach, the text box, the
+  // model and Send, so a photo or a model switch is one tap away.
   const folds = collapsible && !expanded
   const [multiline, setMultiline] = useState(false)
   useEffect(() => {
@@ -128,12 +136,6 @@ export function Composer({
     observer.observe(textarea)
     return () => observer.disconnect()
   }, [folds, textareaRef])
-  // Folded, Send rides in the capsule; open, it is back at the row's end.
-  const sendInCapsule = folds && !open
-  const send = () => {
-    if (folds) setOpen(false)
-    onSend()
-  }
   const sendButton = (
     <button
       className={`send${generating ? ' queue-send' : ''}`}
@@ -150,7 +152,7 @@ export function Composer({
       }}
       onClick={() => {
         if (composing.current) return
-        send()
+        onSend()
         textareaRef.current?.blur()
       }}
     >
@@ -160,7 +162,41 @@ export function Composer({
       </span>
     </button>
   )
-  const controls = (
+  // The full-screen editor is for typing: no mic there.
+  const sendAction = (
+    <ComposerSendAction
+      mic={expanded ? undefined : voice?.mic}
+      empty={empty && !sending}
+    >
+      {sendButton}
+    </ComposerSendAction>
+  )
+  // The chip shows the model; its name says the effort too, which lives
+  // in the model sheet with fast mode.
+  const modelChip = (
+    <button
+      className="composer-chip composer-model"
+      aria-haspopup="dialog"
+      aria-label={
+        supportsReasoningEffort(selected)
+          ? t('composer.modelChip.withEffort', {
+              model: shortModelName(selected),
+              effort: effortLabel(effort),
+            })
+          : t('composer.modelChip.plain', { model: shortModelName(selected) })
+      }
+      onClick={() => {
+        void haptic('selection')
+        setSheet('model')
+      }}
+    >
+      <span>{shortModelName(selected)}</span>
+      <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+    </button>
+  )
+  // Folded, everything rides in the entry row; otherwise the controls sit
+  // below the text, with the project a new thread starts in.
+  const controls = folds ? null : (
     <div className="composer-controls">
       {attachmentControl}
       <div className="composer-options">
@@ -171,103 +207,32 @@ export function Composer({
             onClick={() => setSheet('project')}
           >
             <span>{project?.name || t('composer.noProject')}</span>
-            <ChevronDown size={14} strokeWidth={2} />
+            <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
           </button>
         ) : null}
-        <button
-          className="composer-chip"
-          aria-haspopup="dialog"
-          onClick={() => {
-            void haptic('selection')
-            setSheet('model')
-          }}
-        >
-          <span>{shortModelName(selected)}</span>
-          <ChevronDown size={14} strokeWidth={2} />
-        </button>
-        {supportsReasoningEffort(selected) ? (
-          <button
-            className="composer-chip"
-            aria-haspopup="dialog"
-            aria-label={t('composer.effort.current', {
-              effort: effortLabel(effort),
-            })}
-            onClick={() => setSheet('effort')}
-          >
-            <Brain {...ICON} />
-            <span>{effortLabel(effort)}</span>
-          </button>
-        ) : null}
-        {supportsFastMode(selected) && onFastModeChange ? (
-          <button
-            className="composer-chip fast-chip"
-            aria-pressed={fastMode}
-            aria-label={t('composer.fastMode')}
-            onClick={onFastModeChange}
-          >
-            <Zap {...ICON} />
-            <span>{t('composer.fast')}</span>
-          </button>
-        ) : null}
+        {modelChip}
       </div>
-      {sendInCapsule ? null : (
-        <>
-          <span className="composer-spacer" />
-          {sendButton}
-        </>
-      )}
+      <span className="composer-spacer" />
+      {sendAction}
     </div>
-  )
-  // Folding, the row opens and closes in height below the text, so the
-  // whole composer grows and the message list above gives way (it keeps
-  // the latest message in view; see useLatestInView). Closed it is inert
-  // and hidden from assistive tech, but mounted, so the attachment control
-  // keeps its state.
-  const options = folds ? (
-    <div
-      className="composer-fold"
-      data-open={open}
-      aria-hidden={open ? undefined : true}
-      {...(open ? {} : ({ inert: '' } as Record<string, string>))}
-    >
-      <div className="composer-fold-clip">{controls}</div>
-    </div>
-  ) : (
-    controls
   )
   return (
     <>
       <div
         className={`composer${expanded ? ' expanded' : ''}`}
-        data-open={folds ? open : undefined}
+        data-folded={folds || undefined}
         data-multiline={folds && multiline ? true : undefined}
       >
         {leading}
         {attachmentTray}
-        {/* The capsule: what a long press turns into the hold. */}
-        <div
-          className="composer-entry"
-          data-hold-area
-          data-charging={voice?.charging || undefined}
-        >
-          {folds ? (
-            <button
-              type="button"
-              className="quiet-icon-button composer-more"
-              aria-expanded={open}
-              aria-label={
-                open ? t('composer.options.hide') : t('composer.options.show')
-              }
-              onClick={() => {
-                void haptic('selection')
-                setOpen(!open)
-              }}
-            >
-              {/* Points the way the row opens: down, then up to close. */}
-              <ChevronDown {...ICON} />
-            </button>
-          ) : null}
-          <div className="composer-input">
+        <div className="composer-entry">
+          {folds ? attachmentControl : null}
+          {/* The capsule: what a long press turns into the hold. */}
+          <div
+            className="composer-input"
+            data-hold-area
+            data-charging={voice?.charging || undefined}
+          >
             {inputBackdrop}
             <textarea
               {...textareaProps}
@@ -279,10 +244,6 @@ export function Composer({
               // The empty box says what a tap and a hold do; the full-screen
               // editor is for typing only.
               placeholder={(!expanded && voice?.hint) || placeholder}
-              onFocus={(event) => {
-                textareaProps?.onFocus?.(event)
-                if (folds) setOpen(true)
-              }}
               onChange={(event) =>
                 onChange(
                   event.target.value,
@@ -307,15 +268,16 @@ export function Composer({
                   (event.metaKey || event.ctrlKey)
                 ) {
                   event.preventDefault()
-                  send()
+                  onSend()
                 }
               }}
             />
           </div>
-          {sendInCapsule && (!disabled || sending) ? sendButton : null}
+          {folds ? modelChip : null}
+          {folds ? sendAction : null}
         </div>
         {trailing}
-        {options}
+        {controls}
         {voice?.view}
       </div>
       {sheet === 'project' ? (
@@ -353,6 +315,48 @@ export function Composer({
           className="model-sheet"
           onClose={() => setSheet(null)}
         >
+          {/* Effort and fast mode first: the model list can be long. */}
+          {efforts.length ? (
+            <div className="sheet-group">
+              <h3>{t('composer.effort.title')}</h3>
+              <div className="sheet-list">
+                {efforts.map((candidate) => (
+                  <OptionRow
+                    key={candidate}
+                    label={effortLabel(candidate)}
+                    selected={candidate === effort}
+                    onClick={() => {
+                      void haptic('selection')
+                      onEffortChange(candidate)
+                      setSheet(null)
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {offersFastMode ? (
+            <div className="sheet-list">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={fastMode}
+                className="sheet-row compact composer-fast-row"
+                onClick={() => {
+                  void haptic('selection')
+                  onFastModeChange?.()
+                }}
+              >
+                <span className="sheet-row-copy">
+                  <span>{t('composer.fastMode')}</span>
+                </span>
+                {/* The settings switch's look; the row is the switch. */}
+                <span className="settings-switch" aria-hidden="true">
+                  <span />
+                </span>
+              </button>
+            </div>
+          ) : null}
           {groups.map((group) => (
             <div className="sheet-group" key={group.provider}>
               <h3>{group.provider}</h3>
@@ -373,27 +377,6 @@ export function Composer({
               </div>
             </div>
           ))}
-        </BottomSheet>
-      ) : null}
-      {sheet === 'effort' ? (
-        <BottomSheet
-          title={t('composer.effort.title')}
-          onClose={() => setSheet(null)}
-        >
-          <div className="sheet-list">
-            {reasoningEffortsForModel(selected).map((candidate) => (
-              <OptionRow
-                key={candidate}
-                label={effortLabel(candidate)}
-                selected={candidate === effort}
-                onClick={() => {
-                  void haptic('selection')
-                  onEffortChange(candidate)
-                  setSheet(null)
-                }}
-              />
-            ))}
-          </div>
         </BottomSheet>
       ) : null}
     </>

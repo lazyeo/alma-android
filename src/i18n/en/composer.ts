@@ -8,7 +8,6 @@ export const composer = {
   model: 'Model',
   effort: {
     title: 'Reasoning effort',
-    current: 'Reasoning effort: {effort}',
     levels: {
       off: 'Off',
       low: 'Low',
@@ -20,12 +19,12 @@ export const composer = {
     },
   },
   fastMode: 'Fast mode',
-  fast: 'Fast',
   send: 'Send message',
   queueFollowUp: 'Queue follow-up',
-  options: {
-    show: 'More options',
-    hide: 'Fewer options',
+  dictate: 'Dictate',
+  modelChip: {
+    plain: 'Model: {model}',
+    withEffort: 'Model: {model}, reasoning effort: {effort}',
   },
   uploading: 'Uploading…',
   attachments: {
