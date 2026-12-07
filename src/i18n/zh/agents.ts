@@ -118,7 +118,6 @@ export const agents = {
       paneNotFound: '这个对话已经关闭。',
       messageNotFound: '这条消息已不在对话里。',
       failed: '无法回退 agent。',
-      unavailable: '这台电脑上的 Herdr 不可用。',
       unsupportedEndpoint: '请先更新那台电脑上的 Alma 再回退。',
       outcomeUnknown: 'Herdr 未确认回退，请先查看对话再重试。',
     },

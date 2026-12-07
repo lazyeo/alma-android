@@ -138,7 +138,6 @@ export const agents = {
       paneNotFound: 'This chat is no longer open.',
       messageNotFound: 'That message is no longer in the chat.',
       failed: 'Could not rewind the agent.',
-      unavailable: 'Herdr is unavailable on this computer.',
       unsupportedEndpoint: 'Update Alma on that computer to rewind.',
       outcomeUnknown:
         'Herdr didn’t confirm the rewind. Check the chat before trying again.',

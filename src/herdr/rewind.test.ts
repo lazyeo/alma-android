@@ -219,7 +219,7 @@ describe('rewindErrorKey', () => {
     ['pane_not_found', 'agents.rewind.error.paneNotFound', 'reload'],
     ['message_not_found', 'agents.rewind.error.messageNotFound', 'reload'],
     ['rewind_failed', 'agents.rewind.error.failed', 'none'],
-    ['herdr_unavailable', 'agents.rewind.error.unavailable', 'none'],
+    ['herdr_unavailable', 'agents.recovery.unavailable', 'none'],
   ])('maps %s', (code, key, followUp) => {
     expect(rewindErrorKey(coded(code))).toMatchObject({ key, followUp })
   })
@@ -236,7 +236,7 @@ describe('rewindErrorKey', () => {
   it('maps a 502 without a code to Herdr unavailable', () => {
     expect(
       rewindErrorKey(new AlmaHttpError('bad gateway', 502, 'Bad Gateway')),
-    ).toEqual({ key: 'agents.rewind.error.unavailable', followUp: 'none' })
+    ).toEqual({ key: 'agents.recovery.unavailable', followUp: 'none' })
   })
 
   it('hides rewind on a desktop without the route', () => {

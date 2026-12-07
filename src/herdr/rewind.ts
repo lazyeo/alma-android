@@ -211,8 +211,10 @@ const failures: Record<string, Omit<RewindFailure, 'detail'>> = {
     followUp: 'reload',
   },
   rewind_failed: { key: 'agents.rewind.error.failed', followUp: 'none' },
+  // The same words every other Herdr action shows when Herdr is down; the
+  // chat itself has no separate offline state to switch to.
   herdr_unavailable: {
-    key: 'agents.rewind.error.unavailable',
+    key: 'agents.recovery.unavailable',
     followUp: 'none',
   },
 }
