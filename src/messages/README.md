@@ -1,6 +1,6 @@
 # Shared message UI
 
-`src/messages` is the pure presentation layer for thread messages: the message shell, part dispatch, tool cards, reasoning, attachments, and end-resource cards. `ThreadScreen` remains the host layer and supplies app-specific behavior such as relay image loading, file/reference links, nested runs, long-press actions, usage metadata, and opening files or websites.
+`src/messages` is the pure presentation layer for thread messages: the message shell, part dispatch, tool cards, reasoning, attachments, and end-resource cards. `ThreadScreen` remains the host layer and supplies app-specific behavior such as relay image loading, file/reference links, nested runs, which long-press actions a message offers and what they do, usage metadata, and opening files or websites. Hosts draw those actions with the shared `MessageActionSheet`, so every chat's long-press sheet looks the same.
 
 Capabilities are passed via props or render slots. Absent capability = hidden output; shared components contain no host checks.
 

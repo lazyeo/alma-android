@@ -1417,6 +1417,11 @@ dd {
   color: var(--foreground);
   text-align: left;
 }
+/* The row rule above sets the text color, so the danger tone needs the same
+   reach to win. */
+.action-sheet .sheet-body > button.danger-text {
+  color: var(--destructive);
+}
 .action-sheet-separator {
   height: 1px;
   margin: 12px 4px 4px;

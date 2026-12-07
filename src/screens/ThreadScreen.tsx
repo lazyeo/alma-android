@@ -33,7 +33,6 @@ import {
   ArrowDownToLine,
   ArrowLeft,
   ArrowUp,
-  AtSign,
   Brain,
   Check,
   ChevronDown,
@@ -50,11 +49,7 @@ import {
   Minimize2,
   MoreVertical,
   Network,
-  PencilLine,
-  Quote,
-  RotateCcw,
   Search,
-  TextSelection,
   Trash2,
   Workflow,
   X,
@@ -122,8 +117,10 @@ import {
   type NestedMessageRow,
 } from '../messages'
 import { messageRetry } from '../messages/messageRetry'
+import { MessageActionSheet } from '../messages/MessageActionSheet'
 import { QuickReactions, ReactionChips } from '../messages/ReactionChips'
 import { canReact, parseReactions, withReactions } from './messageReactions'
+import { threadMessageActions } from './threadMessageActions'
 import { toggleReaction } from './reactionToggle'
 import { presenceFace, useAlmaPresence } from '../alma/AlmaPresence'
 import { PersonaMessageView } from '../alma/PersonaMessageView'
@@ -3282,85 +3279,35 @@ function ThreadView({
           </SelectableTextView>
         ) : null}
         {actionRow ? (
-          <BottomSheet
-            title={t('message.actions.label')}
-            className="action-sheet"
-            onClose={() => setActionRow(undefined)}
-          >
-            {actionReactions ? (
-              <QuickReactions
-                reactions={actionReactions}
-                onToggle={(emoji) => {
-                  setActionRow(undefined)
-                  void toggleMessageReaction(actionRow, emoji)
-                }}
-              />
-            ) : null}
-            <button
-              onClick={() => {
-                void haptic('light')
-                void copyMessage(actionRow)
-              }}
-            >
-              <Copy size={18} aria-hidden="true" />
-              {t('message.actions.copy')}
-            </button>
-            <button
-              onClick={() => {
+          <MessageActionSheet
+            header={
+              actionReactions ? (
+                <QuickReactions
+                  reactions={actionReactions}
+                  onToggle={(emoji) => {
+                    setActionRow(undefined)
+                    void toggleMessageReaction(actionRow, emoji)
+                  }}
+                />
+              ) : null
+            }
+            actions={threadMessageActions({
+              t,
+              hasText: Boolean(messageText(actionRow.message.parts).trim()),
+              isUser: actionRow.message.role === 'user',
+              retry: actionRetry,
+              onCopy: () => void copyMessage(actionRow),
+              onSelectText: () => {
                 setSelectableRow(actionRow)
                 setActionRow(undefined)
-              }}
-            >
-              <TextSelection size={18} aria-hidden="true" />
-              {t('message.actions.select')}
-            </button>
-            {messageText(actionRow.message.parts).trim() ? (
-              <button
-                onClick={() => {
-                  void haptic('light')
-                  quoteMessage(actionRow)
-                }}
-              >
-                <Quote size={18} aria-hidden="true" />
-                {t('message.actions.quote')}
-              </button>
-            ) : null}
-            <button
-              onClick={() => {
-                void haptic('light')
-                mentionMessage(actionRow)
-              }}
-            >
-              <AtSign size={18} aria-hidden="true" />
-              {t('message.actions.mention')}
-            </button>
-            {actionRow.message.role === 'user' ? (
-              <button
-                onClick={() => {
-                  void haptic('light')
-                  editMessage(actionRow)
-                }}
-              >
-                <PencilLine size={18} aria-hidden="true" />
-                {t('message.actions.editResend')}
-              </button>
-            ) : null}
-            {actionRetry ? (
-              <button
-                onClick={() => {
-                  void haptic('light')
-                  retryMessage(actionRow)
-                }}
-              >
-                <RotateCcw size={18} aria-hidden="true" />
-                {t(
-                  actionRetry.kind === 'resend'
-                    ? 'message.actions.resend'
-                    : 'message.actions.retry',
-                )}
-              </button>
-            ) : null}
-          </BottomSheet>
+              },
+              onQuote: () => quoteMessage(actionRow),
+              onMention: () => mentionMessage(actionRow),
+              onEditResend: () => editMessage(actionRow),
+              onRetry: () => retryMessage(actionRow),
+            })}
+            onClose={() => setActionRow(undefined)}
+          />
         ) : null}
         {browserOpen ? (
           <Suspense fallback={null}>
