@@ -33,18 +33,22 @@ describe('AlmaShell composer', () => {
       </MemoryRouter>,
     )
 
-  it('draws the folded row: attach, then the capsule, then the mic', () => {
+  it('draws the folded row: attach, the capsule, the model, then the mic', () => {
     speech.available = true
     renderShell()
     const composer = document.querySelector('.composer')
     expect(composer?.getAttribute('data-folded')).toBe('true')
     const entry = document.querySelector('.composer-entry')!
-    const [attach, input, action] = [...entry.children]
+    const [attach, input, model, action] = [...entry.children]
     expect(attach.querySelector('.lucide-plus')).not.toBeNull()
     expect(input.className).toBe('composer-input')
     expect(input.querySelector('textarea')?.placeholder).toBe(
       'Hold to talk, tap to type',
     )
+    // The same chip, with the label the thread shows before its models
+    // load, so the row keeps its geometry at the hand-off.
+    expect(model.className).toBe('composer-chip composer-model')
+    expect(model.textContent).toBe('Model')
     expect(action.classList.contains('composer-mic')).toBe(true)
     expect(document.querySelector('.composer-more')).toBeNull()
   })

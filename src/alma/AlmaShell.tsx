@@ -1,4 +1,4 @@
-import { ArrowUp, Copy, Mic, Plus } from 'lucide-react'
+import { ArrowUp, ChevronDown, Copy, Mic, Plus } from 'lucide-react'
 import { Fragment, useMemo, type CSSProperties, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLayoutMode } from '../layout/useLayoutMode'
@@ -8,6 +8,7 @@ import { speechAvailable } from '../speech/nativeSpeech'
 import { rootRows, type MessageRow } from '../relay'
 import { threadCache } from '../relay/threadCache'
 import { deriveEndResources, type EndResource } from '../screens/endResources'
+import { shortModelName } from '../screens/modelOptions'
 import { AlmaFace } from './AlmaFace'
 import { AlmaHeader } from './AlmaHeader'
 import { presenceFace, useAlmaPresence } from './AlmaPresence'
@@ -281,8 +282,10 @@ export function AlmaShell({
       </div>
       <footer className="composer-shell" aria-hidden="true">
         {/* The thread's composer at rest, folded (Composer): attach, the
-            capsule and the send action. The model chip is left out: the
-            cache knows the model's id, not the name the chip shows. */}
+            capsule, the model and the send action. The thread fetches its
+            models after it mounts, so its chip first reads the fallback
+            name; the shell draws that same chip so the row does not move
+            at the hand-off. */}
         <div className="composer" data-folded="true">
           <div className="composer-entry">
             <span className="attach">
@@ -300,6 +303,10 @@ export function AlmaShell({
                 }
               />
             </div>
+            <span className="composer-chip composer-model">
+              <span>{shortModelName(undefined)}</span>
+              <ChevronDown size={14} strokeWidth={2} />
+            </span>
             {speechAvailable() ? (
               <span className="composer-mic">
                 <Mic size={16} strokeWidth={2} />
