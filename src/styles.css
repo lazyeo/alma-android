@@ -11598,6 +11598,9 @@ html[data-alma-motion] .alma-shell .persona-message {
   flex-basis: 32px;
   border-radius: var(--radius-full);
   color: var(--muted-foreground);
+  /* The text box (z-index 1) starts inside the 6px slop; keep the slop
+     on top so the whole 40px target stays the attach button's. */
+  z-index: 2;
 }
 .composer[data-folded] .composer-input {
   border-radius: var(--radius-full);
