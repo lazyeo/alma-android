@@ -87,6 +87,28 @@ export const agents = {
     sendTimedOut:
       'Herdr didn’t confirm delivery. Check the chat before sending again.',
   },
+  rewind: {
+    mode: {
+      both: 'Code and conversation',
+      conversation: 'Conversation only',
+      code: 'Code only',
+      agyConversation: 'Rewind conversation',
+      agyNote: 'agy rewinds with its own /rewind command.',
+    },
+    error: {
+      agentBusy: 'The agent is running. Stop it before rewinding.',
+      noCheckpoint: 'There is no code snapshot from before this message.',
+      unsupportedAgent: 'This agent can’t rewind its conversation.',
+      unsupported: 'Rewind isn’t available for this chat.',
+      paneNotFound: 'This chat is no longer open.',
+      messageNotFound: 'That message is no longer in the chat.',
+      failed: 'Could not rewind the agent.',
+      unavailable: 'Herdr is unavailable on this computer.',
+      unsupportedEndpoint: 'Update Alma on that computer to rewind.',
+      outcomeUnknown:
+        'Herdr didn’t confirm the rewind. Check the chat before trying again.',
+    },
+  },
   setup: {
     missing: 'Herdr isn’t installed on this computer.',
     stopped: 'Herdr isn’t running on this computer.',

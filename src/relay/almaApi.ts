@@ -6,6 +6,7 @@ import {
   type HerdrAgentKind,
 } from '../herdr/manage'
 import { parseHerdrSetup, type HerdrSetupState } from '../herdr/setup'
+import type { RewindMode } from '../herdr/rewind'
 import { parseGoal } from '../screens/threadGoal'
 import { parseLoop } from '../screens/threadLoop'
 import {
@@ -391,6 +392,10 @@ interface HerdrRecoveryFailure {
 // Resuming an agent can include startup, snapshot convergence and RPC retry.
 const HERDR_RESUME_TIMEOUT_MS = 120_000
 const HERDR_LIST_TIMEOUT_MS = 15_000
+// Points and preview are lazy reads behind a menu; fail fast and hide.
+const HERDR_REWIND_READ_TIMEOUT_MS = 10_000
+/** Rewind points `reason` for a desktop that predates the rewind routes. */
+export const REWIND_UNSUPPORTED_ENDPOINT = 'unsupported_endpoint'
 
 function herdrFailureFromBody(body: string | undefined) {
   try {
@@ -1483,7 +1488,10 @@ export class AlmaApi {
   private async herdrRecoveryRequest<T extends object>(
     path: string,
     method: 'POST' | 'DELETE',
-    body?: { pane: string } | { id: string },
+    body?:
+      | { pane: string }
+      | { id: string }
+      | { pane_id: string; message_id: string; mode: RewindMode },
     timeoutMs = HERDR_LIST_TIMEOUT_MS,
   ): Promise<T> {
     let response: T | HerdrRecoveryFailure
@@ -1819,6 +1827,60 @@ export class AlmaApi {
         return { status: 'unsupported' }
       throw error
     }
+  }
+  /**
+   * Rewind points for a pane, unparsed (see `parseRewindPoints`). A desktop
+   * older than the rewind routes answers 404; that comes back as an
+   * unsupported points body so the entry simply stays hidden.
+   */
+  async getHerdrRewindPoints(pane: string): Promise<unknown> {
+    const query = new URLSearchParams({ pane })
+    try {
+      return await this.request<unknown>(
+        this.herdrPath(`rewind/points?${query}`),
+        { timeoutMs: HERDR_REWIND_READ_TIMEOUT_MS },
+      )
+    } catch (error) {
+      if (isUnsupportedEndpoint(error))
+        return { supported: false, reason: REWIND_UNSUPPORTED_ENDPOINT }
+      throw error
+    }
+  }
+  /**
+   * Files a code rewind to `message` would change, unparsed (see
+   * `parseRewindPreview`). The desktop reports failures as a 200 envelope;
+   * those throw with the desktop's code, since `changes: null` alone would
+   * read as "no snapshot, nothing changes".
+   */
+  async getHerdrRewindPreview(pane: string, message: string) {
+    const query = new URLSearchParams({ pane, message })
+    const response = await this.request<unknown>(
+      this.herdrPath(`rewind/preview?${query}`),
+      { timeoutMs: HERDR_REWIND_READ_TIMEOUT_MS },
+    )
+    const failure =
+      response && typeof response === 'object' && 'error' in response
+        ? (response as Partial<HerdrRecoveryFailure>).error
+        : undefined
+    if (failure && typeof failure.code === 'string')
+      throw Object.assign(new Error(failure.message ?? ''), {
+        code: failure.code,
+      })
+    return response
+  }
+  /**
+   * Rewind the pane's agent to before `message`, unparsed (see
+   * `parseRewindResult`). It restarts the agent and can restore files, so it
+   * gets the resume timeout; the request's idempotency key makes a retry
+   * after a lost answer run once.
+   */
+  rewindHerdr(pane: string, message: string, mode: RewindMode) {
+    return this.herdrRecoveryRequest<Record<string, unknown>>(
+      'rewind',
+      'POST',
+      { pane_id: pane, message_id: message, mode },
+      HERDR_RESUME_TIMEOUT_MS,
+    )
   }
   openJsonSocket(
     path: string,

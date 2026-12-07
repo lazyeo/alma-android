@@ -32,6 +32,8 @@ describe('Herdr computer prefix', () => {
     await mini.getHerdrSubagent('w1:p1', 'tool-1')
     await mini.getHerdrWorkspaces()
     await mini.getHerdrSetup()
+    await mini.getHerdrRewindPoints('w1:p1')
+    await mini.getHerdrRewindPreview('w1:p1', 'u1')
 
     expect(fetch.mock.calls.map(([path]) => path)).toEqual([
       `/api/herdr/computers/${MINI}/info`,
@@ -43,6 +45,8 @@ describe('Herdr computer prefix', () => {
       `/api/herdr/computers/${MINI}/subagent?pane=w1%3Ap1&tool=tool-1`,
       `/api/herdr/computers/${MINI}/workspaces`,
       `/api/herdr/computers/${MINI}/setup`,
+      `/api/herdr/computers/${MINI}/rewind/points?pane=w1%3Ap1`,
+      `/api/herdr/computers/${MINI}/rewind/preview?pane=w1%3Ap1&message=u1`,
     ])
   })
 

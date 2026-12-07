@@ -81,6 +81,27 @@ export const agents = {
     wakeFailed: '无法唤醒助手，请重试。',
     sendTimedOut: 'Herdr 未确认送达，请先查看对话再重发。',
   },
+  rewind: {
+    mode: {
+      both: '代码和对话',
+      conversation: '仅对话',
+      code: '仅代码',
+      agyConversation: '回退对话',
+      agyNote: 'agy 会用自己的 /rewind 命令回退。',
+    },
+    error: {
+      agentBusy: 'agent 正在运行，请先停止再回退。',
+      noCheckpoint: '这条消息之前没有代码快照。',
+      unsupportedAgent: '这个 agent 不能回退对话。',
+      unsupported: '这个对话不能回退。',
+      paneNotFound: '这个对话已经关闭。',
+      messageNotFound: '这条消息已不在对话里。',
+      failed: '无法回退 agent。',
+      unavailable: '这台电脑上的 Herdr 不可用。',
+      unsupportedEndpoint: '请先更新那台电脑上的 Alma 再回退。',
+      outcomeUnknown: 'Herdr 未确认回退，请先查看对话再重试。',
+    },
+  },
   setup: {
     missing: '这台电脑还没有安装 Herdr。',
     stopped: '这台电脑上的 Herdr 没有运行。',
