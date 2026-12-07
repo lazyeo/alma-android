@@ -9,16 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Thread, project and Herdr agent lists give titles their own line (up to two lines), so narrow split lists stay readable. Herdr sessions are named by their task instead of the launch command, and the agents list now groups sessions by Today, Previous 7 Days and Earlier; the workspace view is one tap away (2026-12-08).
+- Typing in a Herdr chat, opening or closing its sheets and switching back from the terminal no longer stall in long conversations: the messages are no longer redrawn each time (2026-12-08).
 
 ### Added
 
 - The thread composer at rest shows attach, the model and a mic in one row: attaching a photo is one tap, tapping the mic dictates into the box without sending, and holding it talks like holding the box. Reasoning effort and fast mode moved into the model sheet. Herdr chats get the same mic (2026-12-08).
 - Herdr chat messages have a long-press menu to copy, select or quote them. On your own messages it can also rewind the agent to before that message: pick code and conversation, conversation only or code only, see which files would change, and confirm. The message text goes back into an empty message box, or a notice offers to put it back. Desktops without rewind (before Alma Desktop 0.4.1363) and agents that cannot rewind just don't show it (2026-12-07).
 - Long-pressing a message can now branch a new thread from it, share its text, or delete it after you confirm, in threads and the Alma conversation (Herdr chat can share text), and on wide screens such as an unfolded phone the menu opens next to the message instead of as a sheet across both panes (2026-12-08).
-
-### Changed
-
-- Typing in a Herdr chat, opening or closing its sheets and switching back from the terminal no longer stall in long conversations: the messages are no longer redrawn each time (2026-12-08).
 
 ## [0.1.12] - 2026-12-07
 
