@@ -132,6 +132,7 @@ import {
 } from './threadBranch'
 import {
   canEditOnDesktop,
+  createDeletedRows,
   isMessageEditUnsupported,
   markMessageEditUnsupported,
   messageEditFailure,
@@ -895,6 +896,8 @@ function ThreadView({
   const [liveSubagents, setLiveSubagents] = useState<readonly MessageRow[]>([])
   const subagentFrameRef = useRef<number>()
   const subagentSnapshotInFlight = useRef(false)
+  // ThreadView is keyed by thread, so this holds one thread's deletes.
+  const [deletedRows] = useState(() => createDeletedRows())
 
   const commitRows = useCallback(
     (next: MessageRow[], cacheRows = true) => {
@@ -982,12 +985,14 @@ function ThreadView({
         const interrupted = socketReady.current
           ? interruptedSends.current
           : undefined
-        const rows = Array.isArray(thread.messages)
-          ? thread.messages
-          : await api.getMessages(threadId)
+        const rows = deletedRows.filter(
+          Array.isArray(thread.messages)
+            ? thread.messages
+            : await api.getMessages(threadId),
+        )
         const persisted = interrupted?.size
           ? Array.isArray(thread.messages)
-            ? await api.getMessages(threadId)
+            ? deletedRows.filter(await api.getMessages(threadId))
             : rows
           : undefined
         // A newer snapshot already landed (or the thread changed): this one
@@ -1098,7 +1103,7 @@ function ThreadView({
           setError(presented.title)
       }
     },
-    [api, pairing.id, threadId, commitRows],
+    [api, pairing.id, threadId, commitRows, deletedRows],
   )
   const runLoadRef = useRef(runLoad)
   runLoadRef.current = runLoad
@@ -1418,6 +1423,7 @@ function ThreadView({
       }
       // Deleted here, on another device or on the desktop.
       if (event.type === 'message_deleted' && typeof data.id === 'string') {
+        deletedRows.add(data.id)
         const next = withoutMessage(rowsRef.current, data.id)
         if (next !== rowsRef.current) commitRows(next)
       }
@@ -2746,6 +2752,7 @@ function ThreadView({
     setDeleteTarget(undefined)
     try {
       await api.deleteMessage(row.id)
+      deletedRows.add(row.id)
       // The desktop's message_deleted event does the same; whichever comes
       // first removes the row, and the other finds nothing to remove.
       const next = withoutMessage(rowsRef.current, row.id)

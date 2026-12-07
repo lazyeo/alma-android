@@ -40,6 +40,34 @@ export function withoutMessage(
     .map((row) => (row.parentId === messageId ? { ...row, parentId } : row))
 }
 
+/**
+ * Rows deleted in this thread a moment ago. A snapshot read before the
+ * desktop applied the delete (a load or resync already in flight) still
+ * lists the row; filtering it out of what is committed afterwards keeps it
+ * from coming back. The window only has to outlast one snapshot request.
+ */
+export function createDeletedRows({
+  windowMs = 60_000,
+  now = Date.now,
+}: { windowMs?: number; now?: () => number } = {}) {
+  const deletedAt = new Map<string, number>()
+  const live = () => {
+    const cutoff = now() - windowMs
+    for (const [id, at] of deletedAt) if (at < cutoff) deletedAt.delete(id)
+    return deletedAt
+  }
+  return {
+    add(messageId: string) {
+      deletedAt.set(messageId, now())
+    },
+    filter(rows: MessageRow[]): MessageRow[] {
+      let next = rows
+      for (const id of live().keys()) next = withoutMessage(next, id)
+      return next
+    },
+  }
+}
+
 export type MessageEditFailure =
   { kind: 'unsupported' } | { kind: 'failed'; reason?: string }
 

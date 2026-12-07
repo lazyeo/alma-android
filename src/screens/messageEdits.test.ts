@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { AlmaHttpError, type MessageRow } from '../relay/almaApi'
 import {
   canEditOnDesktop,
+  createDeletedRows,
   isMessageEditUnsupported,
   markMessageEditUnsupported,
   messageEditFailure,
@@ -119,5 +120,37 @@ describe('unsupported memory', () => {
     expect(isMessageEditUnsupported('desk-1', 'branch')).toBe(true)
     expect(isMessageEditUnsupported('desk-1', 'delete')).toBe(false)
     expect(isMessageEditUnsupported('desk-2', 'branch')).toBe(false)
+  })
+})
+
+describe('createDeletedRows', () => {
+  it('keeps a deleted row out of a snapshot that was read before the delete', () => {
+    const deleted = createDeletedRows({ now: () => 0 })
+    deleted.add('b')
+    const stale = [
+      row('a'),
+      row('b', { parentId: 'a' }),
+      row('c', { parentId: 'b' }),
+    ]
+    expect(deleted.filter(stale)).toEqual([
+      row('a'),
+      row('c', { parentId: 'a' }),
+    ])
+  })
+
+  it('returns the same array when nothing deleted is in it', () => {
+    const deleted = createDeletedRows({ now: () => 0 })
+    deleted.add('z')
+    const rows = [row('a')]
+    expect(deleted.filter(rows)).toBe(rows)
+  })
+
+  it('forgets a delete once the window has passed', () => {
+    let now = 0
+    const deleted = createDeletedRows({ windowMs: 1000, now: () => now })
+    deleted.add('b')
+    now = 1001
+    const rows = [row('a'), row('b')]
+    expect(deleted.filter(rows)).toBe(rows)
   })
 })
