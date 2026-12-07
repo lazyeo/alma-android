@@ -121,9 +121,9 @@ describe('paneDisplayTitle', () => {
         ...pane,
         terminal_title_stripped:
           'agy --conversation 0c556ce5-d20a-4a23-a633-1efbcfcd94bf',
-        turn_title: 'Migrate Firebase Extension',
+        turn_title: 'Migrate Storage Extension',
       }),
-    ).toEqual({ title: 'Migrate Firebase Extension' })
+    ).toEqual({ title: 'Migrate Storage Extension' })
   })
 
   it.each([

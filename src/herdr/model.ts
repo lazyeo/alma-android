@@ -100,7 +100,7 @@ const agentCommands = new Set([
   'opencode',
   'pi',
 ])
-const leadingGlyphs = /^[\p{So}·•*\s]+/u
+const leadingGlyphs = /^[\p{So}\u00b7•*\s]+/u
 const shellPrompt = /^[\w.-]+@[\w.-]+:/
 const sessionId = /^[0-9a-f-]{8,}$/i
 

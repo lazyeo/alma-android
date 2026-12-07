@@ -119,7 +119,7 @@ describe('AgentsRecentList', () => {
               label: 'Mobile',
               panes: [
                 pane('old', 'Old task', now - 30 * 86_400_000),
-                pane('new', 'Migrate Firebase Extension', now),
+                pane('new', 'Migrate Storage Extension', now),
               ],
             },
           ]}
@@ -133,7 +133,7 @@ describe('AgentsRecentList', () => {
     ).toEqual(['agents.timeGroup.today', 'agents.timeGroup.earlier'])
     const firstRow = groups[0].querySelector('.agent-pane-copy')!
     expect(firstRow.firstElementChild?.textContent).toBe(
-      'Migrate Firebase Extension',
+      'Migrate Storage Extension',
     )
     expect(firstRow.querySelector('.agent-pane-workspace')?.textContent).toBe(
       'Mobile',
