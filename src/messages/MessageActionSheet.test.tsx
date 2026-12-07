@@ -224,6 +224,63 @@ describe('MessageActionSheet in the split layout', () => {
     }
   })
 
+  it('places the menu again when the window or the menu resizes', () => {
+    let menuHeight = 200
+    const rect = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element) {
+        const height = this.classList.contains('anchored-menu') ? menuHeight : 0
+        const width = height ? 296 : 0
+        return {
+          left: 0,
+          top: 0,
+          width,
+          height,
+          right: width,
+          bottom: height,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect
+      })
+    const observed: ResizeObserverCallback[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          observed.push(callback)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    vi.stubGlobal('innerWidth', 880)
+    vi.stubGlobal('innerHeight', 760)
+    try {
+      // Right of the midline: right-aligned to the press, 700 - 296.
+      sheet({ actions: [action()], anchorPoint: { x: 700, y: 700 } })
+      expect(menu().style.left).toBe('404px')
+      expect(menu().style.top).toBe('496px')
+
+      vi.stubGlobal('innerWidth', 500)
+      act(() => {
+        window.dispatchEvent(new Event('resize'))
+      })
+      // Clamped to the narrower window: 500 - 8 - 296.
+      expect(menu().style.left).toBe('196px')
+
+      // A row went away: the shorter menu moves down to stay above the press.
+      menuHeight = 100
+      act(() => {
+        for (const callback of observed) callback([], {} as ResizeObserver)
+      })
+      expect(menu().style.top).toBe('596px')
+    } finally {
+      rect.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('opens an anchored menu instead of the sheet', () => {
     sheet({ actions: [action()], anchorPoint: point })
     expect(menu().classList.contains('message-action-menu')).toBe(true)

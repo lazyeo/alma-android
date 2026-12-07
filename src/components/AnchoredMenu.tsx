@@ -108,6 +108,10 @@ export function AnchoredMenu({
   const menuRef = useRef<HTMLDivElement>(null)
   const backdropRef = useRef<HTMLDivElement>(null)
   const [style, setStyle] = useState<CSSProperties>({ visibility: 'hidden' })
+  // Bumped when the window or the menu itself changes size (a row removed
+  // while open), so the placement below runs again.
+  const [resizes, setResizes] = useState(0)
+  const focusedRef = useRef(false)
   const { rendered, closing, requestClose, finishClose } = useAnimatedOverlay(
     open,
     () => onOpenChange(false),
@@ -164,8 +168,31 @@ export function AnchoredMenu({
       visibility: 'visible',
       transformOrigin: `${placement.originX} ${placement.placement === 'below' ? 'top' : 'bottom'}`,
     })
+    if (focusedRef.current) return
+    focusedRef.current = true
     requestAnimationFrame(() => menuRef.current?.focus())
-  }, [anchorRect, boundsSelector, lift, open, rendered])
+  }, [anchorRect, boundsSelector, lift, open, rendered, resizes])
+
+  useEffect(() => {
+    if (!open) {
+      focusedRef.current = false
+      return
+    }
+    const menu = menuRef.current
+    if (!menu) return
+    const replace = () => setResizes((count) => count + 1)
+    window.addEventListener('resize', replace)
+    // Not in every test environment; the window listener still covers rotation.
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(replace)
+    observer?.observe(menu)
+    return () => {
+      window.removeEventListener('resize', replace)
+      observer?.disconnect()
+    }
+  }, [open, rendered])
 
   useEffect(() => {
     if (!open) return
