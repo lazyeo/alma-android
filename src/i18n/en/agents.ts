@@ -88,6 +88,18 @@ export const agents = {
       'Herdr didn’t confirm delivery. Check the chat before sending again.',
   },
   rewind: {
+    action: 'Rewind to before this…',
+    done: 'Rewound.',
+    doneFiles: {
+      one: 'Rewound. {count} file restored.',
+      other: 'Rewound. {count} files restored.',
+    },
+    imagesNotRestored: {
+      one: 'The message’s {count} image wasn’t put back.',
+      other: 'The message’s {count} images weren’t put back.',
+    },
+    doneWithImages: '{done} {images}',
+    putBack: 'Put back in message box',
     sheet: {
       title: 'Rewind to before this message',
       modes: 'What to rewind',

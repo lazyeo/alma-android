@@ -20,6 +20,7 @@ let sleepSupported: boolean | undefined = true
 let chatItems: Array<Record<string, unknown>> = [
   { id: 'm1', kind: 'assistant', text: 'Pane B transcript' },
 ]
+let rewindPointsBody: unknown = { supported: false }
 const blockedMenu = `Run this command?\n> 1. Yes, run command\n  2. Yes, always allow\n  3. No, cancel`
 const remoteApi = {
   herdrComputer: '0123456789abcdef',
@@ -83,6 +84,15 @@ const api = {
   })),
   readHerdrPane: vi.fn(async () => ({ read: { text: '' } })),
   chooseHerdrMenuOption: vi.fn(async () => undefined),
+  getHerdrRewindPoints: vi.fn(async (): Promise<unknown> => rewindPointsBody),
+  getHerdrRewindPreview: vi.fn(async () => ({ changes: null })),
+  rewindHerdr: vi.fn(async (): Promise<Record<string, unknown>> => ({
+    ok: true,
+    text: 'Fix the login bug',
+    images: [],
+    conversation: true,
+    code: false,
+  })),
 }
 
 const location = {
@@ -130,7 +140,10 @@ vi.mock('./HerdrProvider', () => ({
     },
   }),
 }))
-vi.mock('../i18n', () => ({ useT: () => (key: string) => key }))
+vi.mock('../i18n', () => ({
+  useT: () => (key: string) => key,
+  useLanguage: () => ({ t: (key: string) => key, locale: 'en' }),
+}))
 vi.mock('../layout/ScopedRootHeader', () => ({
   ScopedRootHeader: ({
     title,
@@ -191,6 +204,7 @@ afterEach(() => {
   hasSnapshot = true
   sleepSupported = true
   chatItems = [{ id: 'm1', kind: 'assistant', text: 'Pane B transcript' }]
+  rewindPointsBody = { supported: false }
   location.search = ''
 })
 
@@ -1103,5 +1117,181 @@ describe('AgentPaneScreen pane navigation', () => {
     await waitFor(() =>
       expect(screen.getByText('agents.noEarlierOutput')).toBeTruthy(),
     )
+  })
+})
+
+describe('AgentPaneScreen message actions', () => {
+  const userChat = () => {
+    paneId = 'pane-b'
+    chatItems = [
+      { id: 'u1', kind: 'user', text: 'Fix the login bug' },
+      { id: 'a1', kind: 'assistant', text: 'Fixed it' },
+    ]
+    rewindPointsBody = {
+      supported: true,
+      conversation: true,
+      code: false,
+      agent: 'claude',
+      points: [
+        {
+          id: 'u1',
+          text: 'Fix the login bug',
+          time: '2026-01-02T03:04:05Z',
+          code: false,
+          modes: ['conversation'],
+        },
+      ],
+    }
+  }
+  // A keyboard-style context menu (0, 0) opens the actions without a lift.
+  const longPress = async (text: string) => {
+    const message = (await screen.findByText(text)).closest('article')
+    if (!message) throw new Error(`no message for ${text}`)
+    fireEvent.contextMenu(message, { clientX: 0, clientY: 0 })
+  }
+  const rewindEntry = () =>
+    screen.findByRole('button', { name: 'agents.rewind.action' })
+  const rewindEntryReady = async () => {
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: 'agents.rewind.action' })
+          .getAttribute('aria-busy'),
+      ).toBeNull(),
+    )
+    return screen.getByRole('button', { name: 'agents.rewind.action' })
+  }
+  const composer = () =>
+    screen.getByRole('textbox', {
+      name: 'agents.message',
+    }) as HTMLTextAreaElement
+
+  it('offers rewind on a user message the desktop can rewind', async () => {
+    userChat()
+    render(<AgentPaneScreen />)
+
+    await longPress('Fix the login bug')
+
+    expect(await rewindEntry()).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'message.actions.copy' }),
+    ).toBeTruthy()
+    expect(await rewindEntryReady()).toBeTruthy()
+    expect(api.getHerdrRewindPoints).toHaveBeenCalledWith('pane-b')
+  })
+
+  it('never offers rewind on an agent reply', async () => {
+    userChat()
+    render(<AgentPaneScreen />)
+
+    await longPress('Fixed it')
+
+    expect(
+      await screen.findByRole('button', { name: 'message.actions.copy' }),
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole('button', { name: 'agents.rewind.action' }),
+    ).toBeNull()
+    expect(api.getHerdrRewindPoints).not.toHaveBeenCalled()
+  })
+
+  it('hides rewind without an error when the desktop lacks it', async () => {
+    userChat()
+    rewindPointsBody = { supported: false, reason: 'unsupported_endpoint' }
+    render(<AgentPaneScreen />)
+
+    await longPress('Fix the login bug')
+
+    await waitFor(() => expect(api.getHerdrRewindPoints).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'agents.rewind.action' }),
+      ).toBeNull(),
+    )
+    expect(
+      screen.getByRole('button', { name: 'message.actions.copy' }),
+    ).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('puts the rewound message into an empty draft and reloads the chat', async () => {
+    userChat()
+    render(<AgentPaneScreen />)
+    await waitFor(() => expect(api.getHerdrChat).toHaveBeenCalledTimes(1))
+
+    await longPress('Fix the login bug')
+    fireEvent.click(await rewindEntryReady())
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'agents.rewind.sheet.confirm',
+      }),
+    )
+
+    await waitFor(() => expect(composer().value).toBe('Fix the login bug'))
+    expect(api.rewindHerdr).toHaveBeenCalledTimes(1)
+    expect(api.rewindHerdr).toHaveBeenCalledWith('pane-b', 'u1', 'conversation')
+    expect(screen.getByText('agents.rewind.done')).toBeTruthy()
+    expect(
+      screen.queryByRole('button', { name: 'agents.rewind.putBack' }),
+    ).toBeNull()
+    await waitFor(() => expect(api.getHerdrChat).toHaveBeenCalledTimes(2))
+  })
+
+  it('keeps a draft written meanwhile and offers the text instead', async () => {
+    userChat()
+    render(<AgentPaneScreen />)
+    await longPress('Fix the login bug')
+    fireEvent.change(composer(), { target: { value: 'My own draft' } })
+    fireEvent.click(await rewindEntryReady())
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'agents.rewind.sheet.confirm',
+      }),
+    )
+
+    const putBack = await screen.findByRole('button', {
+      name: 'agents.rewind.putBack',
+    })
+    expect(composer().value).toBe('My own draft')
+
+    fireEvent.click(putBack)
+    expect(composer().value).toBe('My own draft\n\nFix the login bug')
+  })
+
+  it('reads points again after the session changes', async () => {
+    userChat()
+    render(<AgentPaneScreen />)
+    await longPress('Fix the login bug')
+    await rewindEntryReady()
+    expect(api.getHerdrRewindPoints).toHaveBeenCalledTimes(1)
+
+    const closeActions = async () => {
+      fireEvent.keyDown(window, { key: 'Escape' })
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: 'message.actions.copy' }),
+        ).toBeNull(),
+      )
+    }
+    await closeActions()
+    await longPress('Fix the login bug')
+    await rewindEntryReady()
+    // Same session and newest item: the cached points answer.
+    expect(api.getHerdrRewindPoints).toHaveBeenCalledTimes(1)
+    await closeActions()
+
+    await waitFor(() => expect(api.openJsonSocket).toHaveBeenCalled())
+    const onMessage = (
+      api.openJsonSocket.mock.calls.at(-1) as unknown as [
+        string,
+        (event: Record<string, unknown>) => void,
+      ]
+    )[1]
+    act(() => onMessage({ type: 'session_changed' }))
+    await waitFor(() => expect(api.getHerdrChat).toHaveBeenCalledTimes(2))
+
+    await longPress('Fix the login bug')
+    await rewindEntryReady()
+    expect(api.getHerdrRewindPoints).toHaveBeenCalledTimes(2)
   })
 })

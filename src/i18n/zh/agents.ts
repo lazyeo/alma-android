@@ -82,6 +82,12 @@ export const agents = {
     sendTimedOut: 'Herdr 未确认送达，请先查看对话再重发。',
   },
   rewind: {
+    action: '回退到这条之前…',
+    done: '已回退。',
+    doneFiles: { other: '已回退，{count} 个文件已还原。' },
+    imagesNotRestored: { other: '原消息含 {count} 张图片未放回。' },
+    doneWithImages: '{done}{images}',
+    putBack: '放回输入框',
     sheet: {
       title: '回退到这条消息之前',
       modes: '回退内容',

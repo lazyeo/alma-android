@@ -1,11 +1,15 @@
 import {
+  Copy,
   CornerDownLeft,
   Grid3X3,
   Keyboard,
   KeyboardOff,
   MessageCircle,
+  Quote,
   Send,
   SquareTerminal,
+  TextSelection,
+  Undo2,
   WrapText,
 } from 'lucide-react'
 import {
@@ -17,12 +21,18 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
 } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
 import { THIS_HERDR_COMPUTER } from '../desktopRoutes'
 import { herdrComputerIdPattern } from './computers'
 import { BottomSheet } from '../components/BottomSheet'
+import { SelectableTextView } from '../components/SelectableTextView'
+import { Snackbar } from '../components/Snackbar'
+import { useLongPress } from '../components/useLongPress'
+import { copyText } from '../clipboard'
+import { haptic } from '../haptics'
 import {
   ComposerAttachments,
   ComposerAttachmentTray,
@@ -30,10 +40,16 @@ import {
 import { ScopedRootHeader } from '../layout/ScopedRootHeader'
 import { useConnection } from '../desktops/DesktopContext'
 import { useT } from '../i18n'
-import { MessageView } from '../messages'
+import {
+  MessageActionSheet,
+  MessageView,
+  type MessageAction,
+} from '../messages'
 import { MarkdownContent } from '../screens/MarkdownContent'
 import { ImageGalleryProvider } from '../screens/ImageGallery'
 import { RelayImage } from '../screens/RelayImage'
+import { messageText } from '../screens/messageParts'
+import { insertQuote, quotableMessageText } from '../screens/references'
 import { downscaleImage } from '../screens/imageProcessing'
 import {
   isPendingAttachment,
@@ -68,7 +84,11 @@ import {
   type AnsiStyle,
   type AgentQuestion,
 } from './transcript'
-import { toMessageRows, type HerdrChatItem } from './toMessageParts'
+import {
+  toMessageRows,
+  type HerdrChatItem,
+  type HerdrMessageRow,
+} from './toMessageParts'
 import { pendingAgentQuestion } from './lastAssistantText'
 import { nextTerminalScrollTop } from '../terminal/terminalScroll'
 import { agentStatusLine } from './statusLine'
@@ -86,6 +106,18 @@ import {
 } from './commands'
 import { BUILTIN_HERDR_COMMANDS } from './builtinCommands'
 import { detectOpenMenu } from './menuGuard'
+import { HerdrRewindSheet } from './HerdrRewindSheet'
+import {
+  parseRewindPoints,
+  parseRewindPreview,
+  parseRewindResult,
+  rewindCacheKey,
+  type RewindFailure,
+  type RewindMode,
+  type RewindPoint,
+  type RewindPoints,
+  type RewindResult,
+} from './rewind'
 import {
   buildHerdrPrompt,
   HERDR_CHUNK_BYTES,
@@ -125,6 +157,36 @@ const statusClass = (
   status === 'idle'
     ? status
     : 'unknown'
+
+/**
+ * Rewinds in flight, by computer and pane. Module scope so leaving the chat
+ * mid-rewind and coming back still blocks a second one; the desktop merges
+ * concurrent rewinds of a pane too, this keeps the menu from offering it.
+ */
+const runningRewinds = new Map<string, Promise<void>>()
+
+type RewindPointsState = { key: string } & (
+  | { status: 'loading' }
+  | { status: 'ready'; points: RewindPoints }
+  | { status: 'failed' }
+)
+
+/** One chat message; its own component because hooks can't run in a map. */
+function HerdrChatMessage({
+  row,
+  onActions,
+  ...props
+}: Omit<
+  ComponentProps<typeof MessageView>,
+  'row' | 'onActions' | 'longPressProps'
+> & {
+  row: HerdrMessageRow
+  onActions(row: HerdrMessageRow): void
+}) {
+  const press = useLongPress(() => onActions(row), { preview: true })
+  // Long-press only: Herdr rows have no visible "…" button.
+  return <MessageView {...props} row={row} longPressProps={press} />
+}
 
 export { AgentsScreen } from './AgentsScreen'
 
@@ -215,6 +277,9 @@ function AgentPaneContent({
   const [loadingTerminalHistory, setLoadingTerminalHistory] = useState(false)
   const [terminalSize, setTerminalSize] = useState({ cols: 80, rows: 24 })
   const [draft, setDraft] = useState('')
+  // A rewind answers long after the sheet's render; read the draft as it is then.
+  const draftRef = useRef(draft)
+  draftRef.current = draft
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const commandCache = useRef(new Map<string, HerdrCommand[]>())
   const [commands, setCommands] = useState<HerdrCommand[]>([])
@@ -262,6 +327,35 @@ function AgentPaneContent({
   const [error, setError] = useState('')
   const [pendingMenuSend, setPendingMenuSend] = useState<string | null>(null)
   const [subagentSheetOpen, setSubagentSheetOpen] = useState(false)
+  const [actionRow, setActionRow] = useState<HerdrMessageRow>()
+  const [selectableRow, setSelectableRow] = useState<HerdrMessageRow>()
+  const pendingCaretRef = useRef<number>()
+  const [rewindPoints, setRewindPoints] = useState<RewindPointsState>()
+  const rewindPointsRef = useRef(rewindPoints)
+  rewindPointsRef.current = rewindPoints
+  // Set when the desktop says rewind can't work here; points may still list it.
+  const [rewindHidden, setRewindHidden] = useState(false)
+  const [rewindTarget, setRewindTarget] = useState<{
+    point: RewindPoint
+    agent?: string
+  }>()
+  const rewindLockKey = JSON.stringify([api.herdrComputer ?? '', decodedPaneId])
+  const [rewindRunning, setRewindRunning] = useState(() =>
+    runningRewinds.has(rewindLockKey),
+  )
+  const [notice, setNotice] = useState<{
+    key: number
+    message: string
+    actionLabel?: string
+    onAction?: () => void
+  }>()
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const toggleTerminalDisplayMode = () => {
     setTerminalHistory('')
@@ -307,6 +401,16 @@ function AgentPaneContent({
     },
     [api, decodedPaneId],
   )
+  // A new session (restart, rewind) replaces the transcript: start over.
+  const reloadChat = useCallback(() => {
+    setItems([])
+    setQueued([])
+    endRef.current = 0
+    setChatReady(false)
+    // Points belong to the session that ended.
+    setRewindPoints(undefined)
+    void loadChat().catch((reason) => setError(String(reason)))
+  }, [loadChat])
 
   useEffect(() => {
     setView('chat')
@@ -333,6 +437,7 @@ function AgentPaneContent({
     setSending(false)
     setError('')
     setSubagentSheetOpen(false)
+    setRewindPoints(undefined)
     scrollMemory.current = { chat: null, terminal: null }
     prependAnchor.current = null
     terminalScrollState.current = {
@@ -410,11 +515,7 @@ function AgentPaneContent({
           (typeof page?.start === 'number' && page.start > endRef.current)
         ) {
           current = false
-          setItems([])
-          setQueued([])
-          endRef.current = 0
-          setChatReady(false)
-          void loadChat().catch((reason) => setError(String(reason)))
+          reloadChat()
           return
         }
         if (page?.items)
@@ -436,9 +537,9 @@ function AgentPaneContent({
     api,
     chatReady,
     decodedPaneId,
-    loadChat,
     pageVisible,
     paneWorking,
+    reloadChat,
     remote,
   ])
   useEffect(() => {
@@ -462,13 +563,7 @@ function AgentPaneContent({
         }
         if (event.type === 'queued' && Array.isArray(event.queued))
           setQueued(event.queued as Array<{ id: string; text: string }>)
-        if (event.type === 'session_changed') {
-          setItems([])
-          setQueued([])
-          endRef.current = 0
-          setChatReady(false)
-          void loadChat().catch((reason) => setError(String(reason)))
-        }
+        if (event.type === 'session_changed') reloadChat()
       },
     })
     const onVisibilityChange = () => {
@@ -480,7 +575,7 @@ function AgentPaneContent({
       document.removeEventListener('visibilitychange', onVisibilityChange)
       resync.stop()
     }
-  }, [api, chatReady, decodedPaneId, loadChat, remote])
+  }, [api, chatReady, decodedPaneId, reloadChat, remote])
 
   const blockedPrompt = useMemo(() => {
     if (pane?.agent_status !== 'blocked') return null
@@ -717,6 +812,236 @@ function AgentPaneContent({
     setCommandsDismissed(true)
     composerRef.current?.focus()
   }
+
+  const stopAgent = () =>
+    void api.sendHerdrPaneKeys(decodedPaneId, [HERDR_KEY_MAP.escape])
+
+  const placeCaret = (caret: number) =>
+    requestAnimationFrame(() => {
+      const area = composerRef.current
+      if (!area) return
+      area.focus()
+      area.setSelectionRange(caret, caret)
+    })
+
+  /** A `>` block at the draft's end; returns the caret after it. */
+  const quoteIntoDraft = (value: string) => {
+    const current = draftRef.current
+    const next = insertQuote(current, current.length, current.length, value)
+    draftRef.current = next.value
+    setDraft(next.value)
+    return next.caret
+  }
+
+  // Points depend on the session and the newest item, so a new user message
+  // or a new session misses this key and loads them again.
+  const rewindKey = rewindCacheKey(
+    api.herdrComputer,
+    decodedPaneId,
+    sessionRef.current,
+    items.at(-1)?.id,
+  )
+  const wantsRewindPoints =
+    actionRow?.message.role === 'user' && !rewindHidden && !chatUnsupported
+  useEffect(() => {
+    if (!wantsRewindPoints) return
+    const cached = rewindPointsRef.current
+    // A failed read is retried on the next long-press, not in a loop.
+    if (cached?.key === rewindKey) return
+    setRewindPoints({ key: rewindKey, status: 'loading' })
+    const settle = (next: RewindPointsState) =>
+      setRewindPoints((current) =>
+        current?.key === rewindKey ? next : current,
+      )
+    api.getHerdrRewindPoints(decodedPaneId).then(
+      (json) =>
+        settle({
+          key: rewindKey,
+          status: 'ready',
+          points: parseRewindPoints(json),
+        }),
+      // Unknown is the same as unsupported here: hide the entry, no error.
+      () => settle({ key: rewindKey, status: 'failed' }),
+    )
+  }, [actionRow, api, decodedPaneId, rewindKey, wantsRewindPoints])
+
+  const openActions = useCallback((row: HerdrMessageRow) => {
+    // A long-press after a failed read tries the points again.
+    setRewindPoints((current) =>
+      current?.status === 'failed' ? undefined : current,
+    )
+    setActionRow(row)
+  }, [])
+
+  // Follow the lock of a rewind started before this screen was (re)opened.
+  useEffect(() => {
+    const running = runningRewinds.get(rewindLockKey)
+    if (!running) return
+    let current = true
+    void running.then(() => {
+      if (current) setRewindRunning(false)
+    })
+    return () => {
+      current = false
+    }
+  }, [rewindLockKey])
+
+  const loadRewindPreview = useCallback(
+    async (messageId: string) =>
+      parseRewindPreview(
+        await api.getHerdrRewindPreview(decodedPaneId, messageId),
+      ),
+    [api, decodedPaneId],
+  )
+
+  const runRewind = (point: RewindPoint, mode: RewindMode) => {
+    const request = api
+      .rewindHerdr(decodedPaneId, point.id, mode)
+      .then(parseRewindResult)
+    const settled = request.then(
+      () => undefined,
+      () => undefined,
+    )
+    const lockKey = rewindLockKey
+    runningRewinds.set(lockKey, settled)
+    setRewindRunning(true)
+    void settled.then(() => {
+      if (runningRewinds.get(lockKey) === settled)
+        runningRewinds.delete(lockKey)
+      if (mountedRef.current) setRewindRunning(false)
+    })
+    return request
+  }
+
+  // After an unmount the reopened screen loads the new transcript itself and
+  // the draft is gone, so a late answer is dropped.
+  const finishRewind = (result: RewindResult) => {
+    if (!mountedRef.current) return
+    setRewindTarget(undefined)
+    reloadChat()
+    const text = result.text
+    const draftEmpty = !draftRef.current.trim()
+    if (text && draftEmpty) {
+      draftRef.current = text
+      setDraft(text)
+    }
+    const done =
+      result.code && result.files
+        ? t('agents.rewind.doneFiles', { count: result.files })
+        : t('agents.rewind.done')
+    setNotice({
+      key: Date.now(),
+      message: result.images.length
+        ? t('agents.rewind.doneWithImages', {
+            done,
+            images: t('agents.rewind.imagesNotRestored', {
+              count: result.images.length,
+            }),
+          })
+        : done,
+      // Never overwrite a draft written meanwhile; offer the text instead.
+      ...(text && !draftEmpty
+        ? {
+            actionLabel: t('agents.rewind.putBack'),
+            onAction: () => {
+              setNotice(undefined)
+              setDraft((current) =>
+                [current.trimEnd(), text].filter(Boolean).join('\n\n'),
+              )
+              composerRef.current?.focus()
+            },
+          }
+        : {}),
+    })
+  }
+
+  // The sheet shows the error; this does what it implies for the screen.
+  const handleRewindFailure = (failure: RewindFailure) => {
+    if (!mountedRef.current) return
+    if (failure.followUp === 'refreshPoints') setRewindPoints(undefined)
+    else if (failure.followUp === 'hide') setRewindHidden(true)
+    // Unknown outcome: reread chat and points rather than sending again.
+    else if (failure.followUp === 'reload' || failure.followUp === 'verify')
+      reloadChat()
+  }
+
+  const rewindAction = ((): MessageAction | undefined => {
+    if (!actionRow || !wantsRewindPoints) return undefined
+    const entry = {
+      id: 'rewind',
+      icon: Undo2,
+      label: t('agents.rewind.action'),
+      tone: 'danger' as const,
+    }
+    const pending = {
+      ...entry,
+      pending: true,
+      onSelect: () => undefined,
+    }
+    if (rewindPoints?.key !== rewindKey || rewindPoints.status === 'loading')
+      return pending
+    if (rewindPoints.status === 'failed' || !rewindPoints.points.supported)
+      return undefined
+    const point = rewindPoints.points.points.find(
+      (candidate) =>
+        candidate.id === actionRow.id && candidate.modes.length > 0,
+    )
+    if (!point) return undefined
+    if (rewindRunning) return pending
+    const agent = rewindPoints.points.agent ?? pane?.agent ?? undefined
+    return {
+      ...entry,
+      onSelect: () => {
+        void haptic('light')
+        setActionRow(undefined)
+        if (runningRewinds.has(rewindLockKey)) return
+        setRewindTarget({ point, agent })
+      },
+    }
+  })()
+
+  const messageActions = ((): MessageAction[] => {
+    if (!actionRow) return []
+    const row = actionRow
+    const text = messageText(row.message.parts)
+    return [
+      {
+        id: 'copy',
+        icon: Copy,
+        label: t('message.actions.copy'),
+        onSelect: () => {
+          void haptic('light')
+          void copyText(text)
+          setActionRow(undefined)
+        },
+      },
+      {
+        id: 'select',
+        icon: TextSelection,
+        label: t('message.actions.select'),
+        onSelect: () => {
+          setSelectableRow(row)
+          setActionRow(undefined)
+        },
+      },
+      ...(text.trim()
+        ? [
+            {
+              id: 'quote',
+              icon: Quote,
+              label: t('message.actions.quote'),
+              onSelect: () => {
+                void haptic('light')
+                const caret = quoteIntoDraft(quotableMessageText(text))
+                setActionRow(undefined)
+                placeCaret(caret)
+              },
+            },
+          ]
+        : []),
+      ...(rewindAction ? [rewindAction] : []),
+    ]
+  })()
 
   const inputError = (reason: unknown) => {
     // The tunnel can reject with a DOMException from a different realm.
@@ -1058,9 +1383,10 @@ function AgentPaneContent({
                 </button>
               ) : null}
               {rows.map((row) => (
-                <MessageView
+                <HerdrChatMessage
                   key={row.id}
                   row={row}
+                  onActions={openActions}
                   capabilities={{
                     renderMarkdown: (text, options) => (
                       <MarkdownContent text={text} math={options?.math} />
@@ -1250,9 +1576,7 @@ function AgentPaneContent({
                 />
               ) : undefined
             }
-            onStop={() =>
-              void api.sendHerdrPaneKeys(decodedPaneId, [HERDR_KEY_MAP.escape])
-            }
+            onStop={stopAgent}
           />
         ) : null}
         {pendingMenuSend !== null ? (
@@ -1290,6 +1614,56 @@ function AgentPaneContent({
             parentAgent={pane?.agent}
             subagents={subagents}
             onClose={() => setSubagentSheetOpen(false)}
+          />
+        ) : null}
+        {actionRow ? (
+          <MessageActionSheet
+            actions={messageActions}
+            onClose={() => setActionRow(undefined)}
+          />
+        ) : null}
+        {selectableRow ? (
+          <SelectableTextView
+            onQuote={(value) => {
+              pendingCaretRef.current = quoteIntoDraft(value)
+            }}
+            onClose={() => {
+              setSelectableRow(undefined)
+              const caret = pendingCaretRef.current
+              pendingCaretRef.current = undefined
+              if (caret !== undefined) placeCaret(caret)
+            }}
+          >
+            <MarkdownContent
+              text={messageText(selectableRow.message.parts)}
+              math={selectableRow.message.role !== 'user'}
+            />
+          </SelectableTextView>
+        ) : null}
+        {rewindTarget ? (
+          <HerdrRewindSheet
+            point={rewindTarget.point}
+            agent={rewindTarget.agent}
+            working={paneWorking}
+            loadPreview={loadRewindPreview}
+            rewind={(mode) => runRewind(rewindTarget.point, mode)}
+            onStop={stopAgent}
+            onClose={() => setRewindTarget(undefined)}
+            onDone={finishRewind}
+            onFailure={handleRewindFailure}
+          />
+        ) : null}
+        {notice ? (
+          <Snackbar
+            key={notice.key}
+            message={notice.message}
+            actionLabel={notice.actionLabel}
+            onAction={notice.onAction}
+            onDismiss={() =>
+              setNotice((shown) =>
+                shown?.key === notice.key ? undefined : shown,
+              )
+            }
           />
         ) : null}
         {view === 'chat' && !chatUnsupported && api.herdrUploadsSupported ? (
