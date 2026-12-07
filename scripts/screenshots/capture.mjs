@@ -521,7 +521,10 @@ async function reportBoundingSizes(page, selectors) {
         if (!(element instanceof HTMLElement))
           throw new Error(`measurement target missing: ${selector}`)
         const rect = element.getBoundingClientRect()
-        const svg = element.querySelector('svg')?.getBoundingClientRect()
+        // Send stacks its send and queue glyphs; measure the shown one.
+        const svg = [...element.querySelectorAll('svg')]
+          .find((icon) => getComputedStyle(icon).opacity !== '0')
+          ?.getBoundingClientRect()
         return {
           selector,
           width: rect.width,
@@ -533,9 +536,10 @@ async function reportBoundingSizes(page, selectors) {
     selectors,
   )
   console.log(`composer sizes ${JSON.stringify(sizes)}`)
+  // The folded row's attach and send action are one 32px round slot each.
   for (const size of sizes) {
-    if (Math.abs(size.width - 28) > 0.5 || Math.abs(size.height - 28) > 0.5)
-      throw new Error(`${size.selector} is not 28px: ${JSON.stringify(size)}`)
+    if (Math.abs(size.width - 32) > 0.5 || Math.abs(size.height - 32) > 0.5)
+      throw new Error(`${size.selector} is not 32px: ${JSON.stringify(size)}`)
     if (
       size.iconWidth !== undefined &&
       (Math.abs(size.iconWidth - 16) > 0.5 ||
@@ -925,9 +929,9 @@ async function assertComposerRadius(page, { attachments, multiline }) {
           return {
             folded: composer.dataset.folded === 'true',
             attachments: Boolean(composer.querySelector('.attachment-tray')),
-            multiline:
-              editor.clientHeight >
-              parseFloat(getComputedStyle(editor).minHeight),
+            // The wrapped layout widens the text box back to one line, so
+            // the layout flag, not the box height, says it wrapped.
+            multiline: composer.dataset.multiline === 'true',
             editorHeight: editor.clientHeight,
             editorWidth: editor.clientWidth,
             shellHeight: shell.getBoundingClientRect().height,
