@@ -2705,6 +2705,7 @@ function ThreadView({
           />
         }
         disabled={uploading || (!text.trim() && !attachments.length)}
+        empty={!text.trim() && !attachments.length}
         generating={generating}
         textareaRef={textareaRef}
         collapsible

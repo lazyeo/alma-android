@@ -293,6 +293,7 @@ function StartView() {
               !model ||
               (!prompt.trim() && !attachments.length && !goal && !loop)
             }
+            empty={!prompt.trim() && !attachments.length && !goal && !loop}
             sending={busy}
             textareaRef={textarea}
             voice={voice}
