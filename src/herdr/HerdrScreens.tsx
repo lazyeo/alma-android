@@ -72,6 +72,7 @@ import { createChatResync } from './chatResync'
 import { AgentMark } from './AgentMark'
 import {
   mergeChatItems,
+  paneDisplayTitle,
   paneTurnTitle,
   parseBlockedPrompt,
   type HerdrPane,
@@ -591,7 +592,10 @@ function AgentPaneContent({
     )
     return question ? { ...prompt, question } : prompt
   }, [items, pane?.agent_status, terminal])
+  const paneTitle = pane ? paneDisplayTitle(pane).title : undefined
+  // The header already shows the task title when it is the pane's title.
   const turnTitle = pane ? paneTurnTitle(pane) : undefined
+  const blockedContext = turnTitle !== paneTitle ? turnTitle : undefined
   useEffect(() => {
     if (pane?.agent_status !== 'blocked' || terminal) return
     void api
@@ -1350,11 +1354,7 @@ function AgentPaneContent({
                   }
                 />
               ) : null}
-              <span>
-                {pane?.terminal_title_stripped ||
-                  pane?.agent ||
-                  t('agents.agent')}
-              </span>
+              <span>{paneTitle || t('agents.agent')}</span>
             </>
           }
           childOnPhone
@@ -1393,8 +1393,10 @@ function AgentPaneContent({
           {view === 'chat' && blockedPrompt ? (
             <aside className="agent-blocked-card">
               <span>{t('agents.needsYou')}</span>
-              {turnTitle ? (
-                <small className="agent-blocked-context">{turnTitle}</small>
+              {blockedContext ? (
+                <small className="agent-blocked-context">
+                  {blockedContext}
+                </small>
               ) : null}
               <strong>{blockedPrompt.question}</strong>
               <div className="agent-menu-options">

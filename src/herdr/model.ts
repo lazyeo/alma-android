@@ -46,7 +46,10 @@ export interface AgentPaneModel {
   sessionAgent?: string
   status: HerdrAgentStatus
   sleeping?: boolean
+  /** Human title; see `paneDisplayTitle`. */
   title: string
+  /** A second human title (the agent's own terminal title) when it differs. */
+  detail?: string
   turnTitle?: string
   cwd?: string
   lastChangedAt?: number
@@ -60,6 +63,8 @@ export interface AgentWorkspaceModel {
 
 const paneLastChangedAt = (pane: HerdrPane) => {
   for (const key of [
+    // Herdr's snapshot field; the others cover older or remote shapes.
+    'last_active',
     'last_changed_at',
     'last_change_at',
     'updated_at',
@@ -80,6 +85,79 @@ export const paneTurnTitle = (pane: Pick<HerdrPane, 'turn_title'>) => {
   if (typeof pane.turn_title !== 'string') return undefined
   const title = pane.turn_title.trim()
   return title ? title.slice(0, 120) : undefined
+}
+
+// Agent CLIs whose launch command often becomes the terminal title.
+const agentCommands = new Set([
+  'agy',
+  'aider',
+  'amp',
+  'claude',
+  'codex',
+  'cursor-agent',
+  'droid',
+  'gemini',
+  'opencode',
+  'pi',
+])
+const leadingGlyphs = /^[\p{So}·•*\s]+/u
+const shellPrompt = /^[\w.-]+@[\w.-]+:/
+const sessionId = /^[0-9a-f-]{8,}$/i
+
+/**
+ * A terminal title that is a launch command (`agy --conversation <id>`), a
+ * shell prompt or a path says nothing a person can scan for, so lists skip it.
+ */
+function isRawTerminalTitle(text: string, agents: string[]) {
+  if (shellPrompt.test(text) || /^[~/]/.test(text)) return true
+  const [command, ...args] = text.split(/\s+/)
+  const name = command.split('/').pop() ?? command
+  if (!agents.includes(name) && !agentCommands.has(name)) return false
+  // "pi day plan" is a sentence; "agy --conversation <id>" is a command.
+  return (
+    !args.length ||
+    args.some((arg) => arg.startsWith('-') || sessionId.test(arg))
+  )
+}
+
+const humanTitle = (value: unknown, agents: string[]) => {
+  if (typeof value !== 'string') return undefined
+  const text = value.replace(leadingGlyphs, '').trim()
+  return text && !isRawTerminalTitle(text, agents) ? text : undefined
+}
+
+const sessionAgentOf = (pane: HerdrPane) =>
+  pane.agent_session &&
+  typeof pane.agent_session === 'object' &&
+  'agent' in pane.agent_session &&
+  typeof pane.agent_session.agent === 'string'
+    ? pane.agent_session.agent
+    : undefined
+
+/**
+ * The words a person knows a pane by: the task title, else the remote chat
+ * title, else a human terminal title, else the tab label or agent. `detail`
+ * is a second human title worth showing under it; raw commands never are.
+ */
+export function paneDisplayTitle(
+  pane: HerdrPane,
+  tabLabel?: string,
+): { title: string; detail?: string } {
+  const agents = [pane.agent, sessionAgentOf(pane)].filter(
+    (agent): agent is string => Boolean(agent),
+  )
+  const turnTitle = paneTurnTitle(pane)
+  const terminal = humanTitle(pane.terminal_title_stripped, agents)
+  const title =
+    turnTitle ||
+    humanTitle(pane.title, agents) ||
+    terminal ||
+    tabLabel ||
+    pane.agent?.trim() ||
+    ''
+  return terminal && terminal !== title
+    ? { title, detail: terminal }
+    : { title }
 }
 
 const statusRank = (status: HerdrAgentStatus) => {
@@ -111,21 +189,14 @@ export function agentListFromSnapshot(
       workspaceId: pane.workspace_id,
       tabId: pane.tab_id,
       agent: pane.agent,
-      sessionAgent:
-        pane.agent_session &&
-        typeof pane.agent_session === 'object' &&
-        'agent' in pane.agent_session &&
-        typeof pane.agent_session.agent === 'string'
-          ? pane.agent_session.agent
-          : undefined,
+      sessionAgent: sessionAgentOf(pane),
       status: pane.agent_status ?? 'unknown',
       ...(pane.sleeping === true ? { sleeping: true } : {}),
       cwd: typeof pane.cwd === 'string' ? pane.cwd : undefined,
-      title:
-        pane.terminal_title_stripped?.trim() ||
-        pane.title?.trim() ||
-        (pane.tab_id ? tabs.get(pane.tab_id) : '') ||
-        pane.agent,
+      ...paneDisplayTitle(
+        pane,
+        (pane.tab_id ? tabs.get(pane.tab_id) : '') || undefined,
+      ),
       turnTitle: paneTurnTitle(pane),
       lastChangedAt: paneLastChangedAt(pane),
     })
