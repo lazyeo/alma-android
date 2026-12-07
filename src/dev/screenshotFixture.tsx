@@ -1353,6 +1353,127 @@ function fixtureRecoveryRoute(method: string, path: string, body?: unknown) {
   return undefined
 }
 
+/**
+ * Fake Herdr rewind routes. `?rewind=` picks the pane flavour the desktop
+ * would report: default is an agent with code snapshots and every mode,
+ * `conversation` has no snapshots, `agy` offers only `both` without code, and
+ * `unsupported` hides the entry. `?rewindError=<code>` makes the POST fail
+ * with that desktop error code. A working pane answers `agent_busy`, as the
+ * desktop does.
+ */
+function fixtureRewindRoute(
+  method: string,
+  pathname: string,
+  query: string,
+  body?: unknown,
+) {
+  if (!pathname.startsWith('/api/herdr/rewind')) return undefined
+  const flavour = screenshotParams.get('rewind')
+  const items = screenshotParams.has('herdrImageReply')
+    ? herdrImageReplyItems
+    : herdrChatItems
+  const users = items.filter((item) => item.kind === 'user')
+  const params = new URLSearchParams(query)
+  if (pathname === '/api/herdr/rewind/points' && method === 'GET') {
+    if (!params.get('pane'))
+      return json(400, { error: { code: 'bad_request' } })
+    if (flavour === 'unsupported')
+      return json(200, {
+        supported: false,
+        reason: 'unsupported_agent',
+        conversation: false,
+        code: false,
+        points: [],
+      })
+    const agy = flavour === 'agy'
+    const code = !agy && flavour !== 'conversation'
+    return json(200, {
+      supported: true,
+      conversation: true,
+      code,
+      agent: agy ? 'agy' : 'claude',
+      points: users.map((item, index) => ({
+        id: item.id,
+        text: item.text,
+        time: new Date(minutesAgo(30 - index)).toISOString(),
+        ...(item.id === 'agent-user-image' ? { images: ['preview.png'] } : {}),
+        code,
+        modes: agy
+          ? ['both']
+          : code
+            ? ['both', 'conversation', 'code']
+            : ['conversation'],
+      })),
+    })
+  }
+  if (pathname === '/api/herdr/rewind/preview' && method === 'GET') {
+    if (!params.get('pane') || !params.get('message'))
+      return json(400, { error: { code: 'bad_request' } })
+    if (flavour === 'agy' || flavour === 'conversation')
+      return json(200, { changes: null })
+    return json(200, {
+      changes: {
+        files: 7,
+        insertions: 128,
+        deletions: 46,
+        paths: [
+          'src/herdr/HerdrScreens.tsx',
+          'src/herdr/rewind.ts',
+          'src/relay/almaApi.ts',
+          'src/i18n/en/agents.ts',
+          'src/i18n/zh/agents.ts',
+        ],
+      },
+    })
+  }
+  if (pathname === '/api/herdr/rewind' && method === 'POST') {
+    const request = JSON.parse(String(body ?? '{}')) as {
+      pane_id?: string
+      message_id?: string
+      mode?: string
+    }
+    if (!request.pane_id || !request.message_id)
+      return json(400, { error: { code: 'bad_request' } })
+    const pane = herdrSnapshot.panes.find(
+      (item) => item.pane_id === request.pane_id,
+    )
+    const failWith =
+      screenshotParams.get('rewindError') ??
+      (!pane
+        ? 'pane_not_found'
+        : pane.agent_status === 'working'
+          ? 'agent_busy'
+          : undefined)
+    if (failWith === 'herdr_unavailable')
+      return json(502, {
+        error: { code: failWith, message: 'Herdr is not running' },
+      })
+    if (failWith)
+      return json(200, {
+        error: { code: failWith, message: 'The agent could not restart' },
+      })
+    const message = users.find((item) => item.id === request.message_id)
+    if (!message)
+      return json(200, {
+        error: { code: 'message_not_found', message: 'Message not found' },
+      })
+    // A missing or unknown mode means `both`, as on the desktop.
+    const withCode = flavour !== 'agy' && flavour !== 'conversation'
+    const conversation = request.mode !== 'code'
+    const code = withCode && request.mode !== 'conversation'
+    return json(200, {
+      ok: true,
+      text: message.text,
+      images: message.id === 'agent-user-image' ? ['preview.png'] : [],
+      conversation,
+      code,
+      ...(code ? { files: 7 } : {}),
+      session_id: 'fixture-session-rewound',
+    })
+  }
+  return undefined
+}
+
 function refsRoute(
   method: string,
   pathname: string,
@@ -1711,6 +1832,8 @@ function route(method: string, path: string, body?: unknown): TunnelResponse {
       : json(404, { error: 'Not found' })
   const recovery = fixtureRecoveryRoute(method, pathname, body)
   if (recovery) return recovery
+  const rewind = fixtureRewindRoute(method, pathname, query, body)
+  if (rewind) return rewind
   if (pathname === '/api/herdr/info') {
     if (fixtureMode === 'agents-unsupported')
       return json(404, { error: 'Not found' })
