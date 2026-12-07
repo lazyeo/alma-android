@@ -1,0 +1,88 @@
+import {
+  AlmaHttpError,
+  isRouteMissing,
+  type MessageRow,
+} from '../relay/almaApi'
+import { canReact } from './messageReactions'
+
+/** The message writes a thread can ask the desktop for. */
+export type MessageEdit = 'branch' | 'delete'
+
+/**
+ * Branch and delete name a desktop row id, so they apply only to rows the
+ * desktop has stored (not ones still sending or failed) and that sit on the
+ * thread's own path (a sub-agent's rows are not in it, and would get a 404).
+ */
+export function canEditOnDesktop(row: MessageRow) {
+  return canReact(row) && !row.parentToolCallId
+}
+
+/**
+ * The thread after a message row is deleted. The desktop removes one row
+ * and re-links its children to the nearest earlier surviving row on the next
+ * read; linking them to the deleted row's parent matches that for a thread's
+ * linear path, so the list does not wait for a reload.
+ */
+export function withoutMessage(
+  rows: MessageRow[],
+  messageId: string,
+): MessageRow[] {
+  const deleted = rows.find((row) => row.id === messageId)
+  if (!deleted) return rows
+  const parentId = deleted.parentId ?? null
+  return rows
+    .filter((row) => row !== deleted)
+    .map((row) => (row.parentId === messageId ? { ...row, parentId } : row))
+}
+
+export type MessageEditFailure =
+  { kind: 'unsupported' } | { kind: 'failed'; reason?: string }
+
+/**
+ * An older desktop has no such route (its catch-all 404), which the menu
+ * then hides; any other failure is shown in the desktop's own words, never
+ * with an HTTP status.
+ */
+export function messageEditFailure(error: unknown): MessageEditFailure {
+  if (isRouteMissing(error)) return { kind: 'unsupported' }
+  if (error instanceof AlmaHttpError) {
+    const reason = jsonErrorText(error.body)
+    return reason ? { kind: 'failed', reason } : { kind: 'failed' }
+  }
+  if (error instanceof Error && error.message)
+    return { kind: 'failed', reason: error.message }
+  return { kind: 'failed' }
+}
+
+function jsonErrorText(body: string | undefined) {
+  try {
+    const parsed = JSON.parse(body ?? '') as { error?: unknown } | null
+    return typeof parsed?.error === 'string' && parsed.error.trim()
+      ? parsed.error
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Desktops found without a route this session. A restart asks again, so an
+// update of the desktop app is picked up.
+const unsupported = new Set<string>()
+
+const unsupportedKey = (desktopId: string, edit: MessageEdit) =>
+  JSON.stringify([desktopId, edit])
+
+export function markMessageEditUnsupported(
+  desktopId: string,
+  edit: MessageEdit,
+) {
+  unsupported.add(unsupportedKey(desktopId, edit))
+}
+
+export function isMessageEditUnsupported(desktopId: string, edit: MessageEdit) {
+  return unsupported.has(unsupportedKey(desktopId, edit))
+}
+
+export function resetMessageEditsForTests() {
+  unsupported.clear()
+}

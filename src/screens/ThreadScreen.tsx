@@ -123,6 +123,14 @@ import {
 import { QuickReactions, ReactionChips } from '../messages/ReactionChips'
 import { canReact, parseReactions, withReactions } from './messageReactions'
 import { threadMessageActions } from './threadMessageActions'
+import {
+  canEditOnDesktop,
+  isMessageEditUnsupported,
+  markMessageEditUnsupported,
+  messageEditFailure,
+  withoutMessage,
+  type MessageEdit,
+} from './messageEdits'
 import { toggleReaction } from './reactionToggle'
 import { presenceFace, useAlmaPresence } from '../alma/AlmaPresence'
 import { PersonaMessageView } from '../alma/PersonaMessageView'
@@ -132,7 +140,13 @@ import { useConnection } from '../desktops/DesktopContext'
 import { useRealtimeLink } from '../desktops/useRealtimeLink'
 import { BottomSheet } from '../components/BottomSheet'
 import { AnchoredMenu } from '../components/AnchoredMenu'
-import { threadListPath, threadRouteMatch } from '../layout/splitLayout'
+import { Snackbar } from '../components/Snackbar'
+import { desktopThreadPath } from '../desktopRoutes'
+import {
+  threadListPath,
+  threadNavigationOptions,
+  threadRouteMatch,
+} from '../layout/splitLayout'
 import { isUnsupportedEndpoint, rootRows } from '../relay/almaApi'
 import { mapRelayError, type RelayErrorPresentation } from './relayError'
 import {
@@ -266,7 +280,7 @@ import { useAnimatedOverlay } from '../components/useAnimatedOverlay'
 import { presenceClass, usePresence } from '../components/usePresence'
 import { shouldFinishOverlayClose } from '../overlayClosing'
 import { closeEditorAfterAcceptedSend } from './composerEditorSend'
-import { openExternalUrl } from '../nativeBridge'
+import { openExternalUrl, shareMessageText } from '../nativeBridge'
 import { useT } from '../i18n'
 import { loadComposerOptions } from './composerOptions'
 
@@ -775,6 +789,17 @@ function ThreadView({
   // Unknown until the first toggle; desktops before 0.4.434 answer 404 and
   // then only show the reactions their metadata already carries.
   const [reactionsSupported, setReactionsSupported] = useState(true)
+  // Desktops before branch and delete answer 404 "Route not found"; the
+  // action is hidden from then on for that desktop.
+  const [editSupport, setEditSupport] = useState(() => ({
+    branch: !isMessageEditUnsupported(pairing.id, 'branch'),
+    delete: !isMessageEditUnsupported(pairing.id, 'delete'),
+  }))
+  // The message waiting for the delete confirmation.
+  const [deleteTarget, setDeleteTarget] = useState<MessageRow>()
+  const branchingRef = useRef(false)
+  // A short confirmation, such as text copied because sharing was unavailable.
+  const [notice, setNotice] = useState('')
   const [editingMessageId, setEditingMessageId] = useState<string>()
   // While editing an earlier message the composer holds that message, not
   // the draft, so autosave pauses until the edit is sent or cancelled.
@@ -1378,6 +1403,11 @@ function ThreadView({
       }
       if (event.type === 'message_updated') {
         commitRows(accumulatorRef.current.sync(rowsRef.current, [data], false))
+      }
+      // Deleted here, on another device or on the desktop.
+      if (event.type === 'message_deleted' && typeof data.id === 'string') {
+        const next = withoutMessage(rowsRef.current, data.id)
+        if (next !== rowsRef.current) commitRows(next)
       }
       if (event.type === 'message_delta') {
         // The sub-agent's DB row streams on its own channel; it must neither
@@ -2639,6 +2669,69 @@ function ThreadView({
         )
       : undefined
 
+  const markEditUnsupported = (edit: MessageEdit) => {
+    markMessageEditUnsupported(pairing.id, edit)
+    setEditSupport((current) => ({ ...current, [edit]: false }))
+    setError(t('message.actions.unsupported'))
+  }
+
+  async function branchFromMessage(row: MessageRow) {
+    setActionRow(undefined)
+    if (branchingRef.current) return
+    branchingRef.current = true
+    try {
+      const branch = await api.branchThread(threadId, row.id)
+      const path = desktopThreadPath(pairing.id, branch.id)
+      navigate(path, threadNavigationOptions(location.pathname, path))
+    } catch (branchError) {
+      const failure = messageEditFailure(branchError)
+      if (failure.kind === 'unsupported') markEditUnsupported('branch')
+      else
+        setError(
+          t('message.actions.branchFailed', {
+            reason: failure.reason ?? t('common.tryAgain'),
+          }),
+        )
+    } finally {
+      branchingRef.current = false
+    }
+  }
+
+  async function deleteMessage(row: MessageRow) {
+    setDeleteTarget(undefined)
+    try {
+      await api.deleteMessage(row.id)
+      // The desktop's message_deleted event does the same; whichever comes
+      // first removes the row, and the other finds nothing to remove.
+      const next = withoutMessage(rowsRef.current, row.id)
+      if (next !== rowsRef.current) commitRows(next)
+    } catch (deleteError) {
+      const failure = messageEditFailure(deleteError)
+      if (failure.kind === 'unsupported') markEditUnsupported('delete')
+      else
+        setError(
+          t('message.delete.failed', {
+            reason: failure.reason ?? t('common.tryAgain'),
+          }),
+        )
+    }
+  }
+
+  async function shareMessage(row: MessageRow) {
+    setActionRow(undefined)
+    try {
+      const shared = await shareMessageText(messageText(row.message.parts))
+      if (shared === 'copied')
+        setNotice(t('message.actions.copiedInsteadOfShared'))
+    } catch (shareError) {
+      setError(
+        shareError instanceof Error && shareError.message
+          ? shareError.message
+          : t('common.tryAgain'),
+      )
+    }
+  }
+
   const runCount = crewRunCount(crew)
   const activeRunCount = activeCrewRunCount(crew)
   const crewCounts = crewHeaderCounts(crew)
@@ -3300,9 +3393,37 @@ function ThreadView({
               onMention: () => mentionMessage(actionRow),
               onEditResend: () => editMessage(actionRow),
               onRetry: () => retryMessage(actionRow),
+              canBranch: editSupport.branch && canEditOnDesktop(actionRow),
+              canShare: Boolean(messageText(actionRow.message.parts).trim()),
+              canDelete: editSupport.delete && canEditOnDesktop(actionRow),
+              onBranch: () => void branchFromMessage(actionRow),
+              onShare: () => void shareMessage(actionRow),
+              onDelete: () => {
+                setDeleteTarget(actionRow)
+                setActionRow(undefined)
+              },
             })}
             onClose={() => setActionRow(undefined)}
           />
+        ) : null}
+        {deleteTarget ? (
+          <BottomSheet
+            title={t('message.delete.title')}
+            onClose={() => setDeleteTarget(undefined)}
+            footer={
+              <button
+                className="danger"
+                onClick={() => void deleteMessage(deleteTarget)}
+              >
+                {t('message.delete.confirm')}
+              </button>
+            }
+          >
+            <p>{t('message.delete.body')}</p>
+          </BottomSheet>
+        ) : null}
+        {notice ? (
+          <Snackbar message={notice} onDismiss={() => setNotice('')} />
         ) : null}
         {browserOpen ? (
           <Suspense fallback={null}>

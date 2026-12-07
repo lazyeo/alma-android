@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The thread composer at rest shows attach, the model and a mic in one row: attaching a photo is one tap, tapping the mic dictates into the box without sending, and holding it talks like holding the box. Reasoning effort and fast mode moved into the model sheet. Herdr chats get the same mic (2026-12-08).
 - Herdr chat messages have a long-press menu to copy, select or quote them. On your own messages it can also rewind the agent to before that message: pick code and conversation, conversation only or code only, see which files would change, and confirm. The message text goes back into an empty message box, or a notice offers to put it back. Desktops without rewind (before Alma Desktop 0.4.1363) and agents that cannot rewind just don't show it (2026-12-07).
 - On wide screens such as an unfolded phone, long-pressing a message opens a compact menu next to it, with the reactions on top, instead of a sheet across both panes (2026-12-08).
+- The message menu can branch a new thread from a message, share its text, or delete it after you confirm, in threads and the Alma conversation; Herdr chat can share text. Desktops without branch or delete just don't show them (2026-12-08).
 
 ### Changed
 
