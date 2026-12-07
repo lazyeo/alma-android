@@ -12,6 +12,25 @@ import { ConnectionContext } from '../desktops/DesktopContext'
 import type { AlmaApi, StoredPairing } from '../relay'
 import { StartScreen } from './StartScreen'
 
+// Voice input is off unless a test turns it on (the web build has none).
+const speech = vi.hoisted(() => ({ available: false }))
+vi.mock('../speech/nativeSpeech', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../speech/nativeSpeech')>()),
+  speechAvailable: () => speech.available,
+}))
+// jsdom has no IndexedDB; the draft keeps its attachments in memory here.
+vi.mock('./attachmentStore', async (importOriginal) => {
+  const blobs = new Map<string, Blob>()
+  return {
+    ...(await importOriginal<typeof import('./attachmentStore')>()),
+    attachmentStore: {
+      get: async (key: string) => blobs.get(key),
+      put: async (key: string, blob: Blob) => void blobs.set(key, blob),
+      delete: async (key: string) => void blobs.delete(key),
+    },
+  }
+})
+
 const pairing = {
   id: 'desktop-1',
   name: 'Desktop',
@@ -109,6 +128,55 @@ afterEach(() => {
   cleanup()
   window.localStorage.clear()
   vi.restoreAllMocks()
+  speech.available = false
+})
+
+function renderStart() {
+  return render(
+    <MemoryRouter>
+      <ConnectionContext.Provider
+        value={{
+          pairing,
+          api: api(),
+          status: 'online',
+          transport: 'relay',
+          latency: { transport: 'relay', ms: null, sampledAt: 0 },
+          tunnel: {} as never,
+        }}
+      >
+        <StartScreen />
+      </ConnectionContext.Provider>
+    </MemoryRouter>,
+  )
+}
+
+// The send action rests on the mic only while there is nothing to send:
+// an attachment alone is something to send.
+describe('StartScreen send action', () => {
+  it('rests on the mic for an empty draft', async () => {
+    speech.available = true
+    renderStart()
+    expect(await screen.findByRole('button', { name: 'Dictate' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Send message' })).toBeNull()
+  })
+
+  it('shows Send for an attachment with no text', async () => {
+    speech.available = true
+    const view = renderStart()
+    await screen.findByRole('button', { name: 'Dictate' })
+    const files = view.container.querySelector(
+      'input[type="file"]:not([accept])',
+    ) as HTMLInputElement
+    Object.defineProperty(files, 'files', {
+      configurable: true,
+      value: [new File(['hello'], 'hello.txt', { type: 'text/plain' })],
+    })
+    fireEvent.change(files)
+    expect(
+      await screen.findByRole('button', { name: 'Send message' }),
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Dictate' })).toBeNull()
+  })
 })
 
 describe('StartScreen references', () => {
