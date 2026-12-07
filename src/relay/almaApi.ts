@@ -414,6 +414,21 @@ export function isUnsupportedEndpoint(error: unknown) {
   )
 }
 
+/**
+ * True only when the desktop has no such route at all (its catch-all answers
+ * 404 `{error: "Route not found"}`), so an older desktop can be told apart
+ * from a route that answered 404 for a missing thread or message.
+ */
+export function isRouteMissing(error: unknown) {
+  if (!(error instanceof AlmaHttpError) || error.status !== 404) return false
+  try {
+    const body = JSON.parse(error.body ?? '') as { error?: unknown } | null
+    return body?.error === 'Route not found'
+  } catch {
+    return false
+  }
+}
+
 /** GET /api/threads/:threadId/context-usage (and `context_usage_update`). */
 export interface ThreadContextUsage {
   threadId: string
@@ -1210,6 +1225,26 @@ export class AlmaApi {
     return this.request<MessageRow>(
       `/api/messages/${encodeURIComponent(messageId)}/reactions`,
       { method: 'POST', body: { emoji, op } },
+    )
+  }
+  /**
+   * Copies the thread's active path up to and including the row id into a new
+   * thread (201, same shape as GET thread); the source thread is unchanged.
+   */
+  branchThread(threadId: string, targetMessageId: string, title?: string) {
+    return this.request<Thread>(
+      `/api/threads/${encodeURIComponent(threadId)}/branch`,
+      {
+        method: 'POST',
+        body: { targetMessageId, ...(title ? { title } : {}) },
+      },
+    )
+  }
+  /** Removes one message row (204); later messages stay and are re-linked. */
+  deleteMessage(messageId: string) {
+    return this.request<void>(
+      `/api/messages/${encodeURIComponent(messageId)}`,
+      { method: 'DELETE' },
     )
   }
   private assertRelayUploadSize(bytes: Uint8Array, filename: string) {

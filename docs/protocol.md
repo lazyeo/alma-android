@@ -167,6 +167,49 @@ Thread detail includes message rows. A row contains its own database id plus a n
 
 `PUT /api/threads/:id` is also used for model/composer preferences, workspace moves, GTD status, favorites, and pinning. Organization-only writes include top-level `skipUpdatedAt: true` so they do not reorder recency lists.
 
+### Message branch and delete
+
+Desktop threads and the Alma conversation can branch a new thread from one message, or delete one message. Herdr has no per-message equivalent: `/api/herdr/delete` removes a whole pane, so Herdr chat offers neither action.
+
+```text
+POST   /api/threads/:id/branch
+DELETE /api/messages/:messageId
+```
+
+Both take a message's **row id**, the database id such as `thread-1--msg-1` that reactions and version switching also use, not the nested `message.id`. Rows the phone shows before the desktop has them (optimistic or pending sends) and sub-agent rows have no usable row id here and would get 404.
+
+**Verified (read in desktop 0.4.1847 `server.mjs`, not called).** Both routes are registered in that build; there is no `DELETE /api/threads/:id/messages/:messageId`. The claim that desktop 0.4.1694 and later have branch is unverified: only 0.4.1847 was read. A desktop without a route answers through the `/api/*` catch-all with 404 `{ error: "Route not found", path }`. The phone checks for that body (`isRouteMissing`) rather than any 404, because both routes also answer 404 for a missing thread or message; only the catch-all means the desktop is too old.
+
+Branch request and response:
+
+```ts
+// POST /api/threads/:id/branch
+{ targetMessageId: string; title?: string }   // no other fields are read
+// 201: the new thread, same shape as GET /api/threads/:id
+Thread & { parentThreadId: string; messages: MessageRow[] }
+```
+
+**Verified (read in desktop 0.4.1847 `server.mjs`, not called).**
+
+- The cut is **inclusive**: the new thread gets the source's active path up to and including the target row (`slice(0, index + 1)`). The source thread is not changed.
+- Every copied message gets a new id, and the copies form one linear active path. Messages with empty `parts` are skipped, so the branch can hold fewer messages than the source path. Reasoning parts still marked `streaming` are stored as `done`.
+- The new thread copies `model`, `workspaceId`, `reasoningEffort`, `fastMode` and `skillIds`, and sets `parentThreadId` to the source id. No generation starts.
+- Without `title`, the desktop names it `Branch of <source title>` plus `-` and the first 30 characters of the target's first text part, with `...` when that text is 30 characters or longer.
+- Errors: 400 `{ error: "targetMessageId is required" }`, 404 `{ error: "Source thread not found" }`, 404 `{ error: "Target message not found in source thread" }`, 500 `{ error: "Failed to branch thread: …" }`.
+- `/ws/threads` broadcasts `thread_created` with the new thread (with messages) as `data`. The thread list already reloads on that event.
+
+Delete has no request body.
+
+**Verified (read in desktop 0.4.1847 `server.mjs`, not called).**
+
+- Success is 204 with an empty body; the client resolves `undefined`.
+- It removes exactly that one row, plus its gallery images, full-text index entry and reference links, and bumps the thread's `updatedAt`. It does not cascade to later messages or other versions, and does not rewrite `activePath` or children's `parentId`.
+- On the next thread read the desktop repairs the tree: rows whose parent is gone are re-parented to the nearest earlier surviving row, and dead ids drop out of the active path. Deleting a message in the middle therefore keeps the messages after it.
+- Errors: 404 `{ error: "Message not found" }`, 500 `{ error: "Failed to delete message" }` or `Failed to delete message: …`.
+- `/ws/threads` broadcasts `message_deleted` with `data: { id, threadId }`; `thread_updated` is not sent.
+
+**Inferred.** The client sends both as writes with `x-alma-idempotency-key` and retries once under the same key when the answer was lost, so a replayed delete returns the desktop's cached 204 rather than 404 `Message not found`. A retry outside that key (a second tap after a failure) can see that 404 for a row that is already gone.
+
 ### Skill tags in user messages
 
 **Verified (desktop 0.4.910 renderer source).** Picking a skill in the desktop composer inserts the literal text `<skillName>` into the message, delimited by whitespace (`(?:^|\s)<name>(?=\s|$)`), and adds the skill's id to the thread's `skillIds`. A stored user text part therefore reads like `<code-review> please review this`. The desktop renderer then shows any `<…>` in a user text part as a skill chip, with no boundary check, when the inner text has no space and is the name of one of its enabled skills; anything else, such as `<sha>` or `<threadId>`, stays literal text.

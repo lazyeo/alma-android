@@ -3,6 +3,7 @@ import {
   MAX_RELAY_UPLOAD_BYTES,
   AlmaApi,
   assertSafePath,
+  isRouteMissing,
   isUnsupportedEndpoint,
   rootRows,
 } from './almaApi'
@@ -709,6 +710,110 @@ describe('Alma API safety', () => {
         body: JSON.stringify({ emoji: '👍', op: 'remove' }),
       }),
     )
+  })
+
+  it('branches a thread at the row id and returns the new thread', async () => {
+    const fetch = vi.fn().mockResolvedValue({
+      status: 201,
+      json: async () => ({
+        id: 'thread-2',
+        title: 'Branch of Plan',
+        parentThreadId: 'thread 1',
+        messages: [],
+      }),
+      text: async () => '',
+      headers: {},
+    })
+    const api = new AlmaApi({ fetch, openWebSocket: vi.fn() } as any)
+
+    await expect(
+      api.branchThread('thread 1', 'thread-1--msg-1'),
+    ).resolves.toMatchObject({ id: 'thread-2', parentThreadId: 'thread 1' })
+    await api.branchThread('thread 1', 'thread-1--msg-1', 'Plan B')
+
+    expect(fetch).toHaveBeenNthCalledWith(1, '/api/threads/thread%201/branch', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-alma-idempotency-key': expect.any(String),
+      },
+      body: JSON.stringify({ targetMessageId: 'thread-1--msg-1' }),
+    })
+    expect(fetch).toHaveBeenNthCalledWith(
+      2,
+      '/api/threads/thread%201/branch',
+      expect.objectContaining({
+        body: JSON.stringify({
+          targetMessageId: 'thread-1--msg-1',
+          title: 'Plan B',
+        }),
+      }),
+    )
+    expect(() =>
+      assertSafePath('/api/threads/thread%201/branch', 'POST'),
+    ).not.toThrow()
+  })
+
+  it('deletes one message by row id and resolves empty on 204', async () => {
+    const fetch = vi.fn().mockResolvedValue({
+      status: 204,
+      json: async () => {
+        throw new Error('no body')
+      },
+      text: async () => '',
+      headers: {},
+    })
+    const api = new AlmaApi({ fetch, openWebSocket: vi.fn() } as any)
+
+    await expect(api.deleteMessage('thread-1--msg 1')).resolves.toBeUndefined()
+
+    expect(fetch).toHaveBeenCalledWith('/api/messages/thread-1--msg%201', {
+      method: 'DELETE',
+      headers: { 'x-alma-idempotency-key': expect.any(String) },
+      body: undefined,
+    })
+    expect(() =>
+      assertSafePath('/api/messages/thread-1--msg%201', 'DELETE'),
+    ).not.toThrow()
+  })
+
+  it('tells a desktop without the route apart from a missing message', async () => {
+    const respond = (status: number, text: string) =>
+      new AlmaApi({
+        fetch: vi.fn().mockResolvedValue({
+          status,
+          json: async () => JSON.parse(text),
+          text: async () => text,
+          headers: {},
+        }),
+        openWebSocket: vi.fn(),
+      } as any)
+    const oldDesktop = await respond(
+      404,
+      '{"error":"Route not found","path":"/api/messages/m1"}',
+    )
+      .deleteMessage('m1')
+      .catch((e) => e)
+    const gone = await respond(404, '{"error":"Message not found"}')
+      .deleteMessage('m1')
+      .catch((e) => e)
+    const noTarget = await respond(
+      404,
+      '{"error":"Target message not found in source thread"}',
+    )
+      .branchThread('t1', 'm1')
+      .catch((e) => e)
+    const failed = await respond(500, '{"error":"Route not found"}')
+      .branchThread('t1', 'm1')
+      .catch((e) => e)
+
+    expect(oldDesktop).toMatchObject({ status: 404 })
+    expect(isRouteMissing(oldDesktop)).toBe(true)
+    expect(isRouteMissing(gone)).toBe(false)
+    expect(isRouteMissing(noTarget)).toBe(false)
+    expect(isRouteMissing(failed)).toBe(false)
+    expect(isRouteMissing(new Error('Route not found'))).toBe(false)
+    expect(gone.body).toBe('{"error":"Message not found"}')
   })
 
   it('rejects raw attachment bodies above the conservative relay cap before sending', async () => {
