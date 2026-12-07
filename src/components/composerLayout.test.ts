@@ -9,6 +9,10 @@ const startSource = readFileSync(
   new URL('../screens/StartScreen.tsx', import.meta.url),
   'utf8',
 )
+const herdrSource = readFileSync(
+  new URL('../herdr/HerdrScreens.tsx', import.meta.url),
+  'utf8',
+)
 const styles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
 
 describe('shared composer layout', () => {
@@ -37,6 +41,15 @@ describe('shared composer layout', () => {
     expect(order.every((index) => index > 0)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
     expect(composerSource).toContain('<ComposerSendAction')
+  })
+
+  // Herdr keeps its own footer (terminal keys, slash commands) but takes
+  // the same mic or Send action; the terminal keeps its Enter.
+  it('shares the mic or Send action with the Herdr chat composer', () => {
+    expect(herdrSource).toContain('<ComposerSendAction')
+    expect(herdrSource).toContain(
+      "mic={view === 'chat' ? voice?.mic : undefined}",
+    )
   })
 
   it('has no options arrow or folding options row left', () => {

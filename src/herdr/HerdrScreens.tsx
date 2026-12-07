@@ -69,6 +69,7 @@ import {
 import { useHerdr } from './HerdrProvider'
 import { dictationInsertion } from '../speech/insertText'
 import { useVoiceInput } from '../speech/VoiceInput'
+import { ComposerSendAction } from '../components/ComposerSendAction'
 import { createChatResync } from './chatResync'
 import { AgentMark } from './AgentMark'
 import {
@@ -1893,35 +1894,45 @@ function AgentPaneContent({
               }
             }}
           />
-          <button
-            className="quiet-icon-button agent-send"
-            aria-label={
-              view === 'terminal' ? t('agents.enter') : t('agents.send')
-            }
-            disabled={
-              (view === 'chat' && !draft.trim() && attachments.length === 0) ||
-              inputBusy
-            }
-            onMouseDown={(event) => {
-              // Keep the keyboard and footer in place until activation.
-              if (
-                event.button === 0 &&
-                document.activeElement === composerRef.current
-              )
-                event.preventDefault()
-            }}
-            onClick={() => {
-              if (composing) return
-              void send()
-              composerRef.current?.blur()
-            }}
+          {/* Chat rests on the mic until there is something to send; the
+              terminal keeps its Enter. */}
+          <ComposerSendAction
+            mic={view === 'chat' ? voice?.mic : undefined}
+            empty={!draft.trim() && attachments.length === 0}
+            className="quiet-icon-button agent-send agent-mic"
           >
-            {view === 'terminal' ? (
-              <CornerDownLeft size={19} />
-            ) : (
-              <Send size={19} />
-            )}
-          </button>
+            <button
+              className="quiet-icon-button agent-send"
+              aria-label={
+                view === 'terminal' ? t('agents.enter') : t('agents.send')
+              }
+              disabled={
+                (view === 'chat' &&
+                  !draft.trim() &&
+                  attachments.length === 0) ||
+                inputBusy
+              }
+              onMouseDown={(event) => {
+                // Keep the keyboard and footer in place until activation.
+                if (
+                  event.button === 0 &&
+                  document.activeElement === composerRef.current
+                )
+                  event.preventDefault()
+              }}
+              onClick={() => {
+                if (composing) return
+                void send()
+                composerRef.current?.blur()
+              }}
+            >
+              {view === 'terminal' ? (
+                <CornerDownLeft size={19} />
+              ) : (
+                <Send size={19} />
+              )}
+            </button>
+          </ComposerSendAction>
         </footer>
       </section>
     </ImageGalleryProvider>
