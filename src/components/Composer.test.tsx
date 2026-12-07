@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Composer } from './Composer'
@@ -191,6 +191,64 @@ describe('the folded composer', () => {
     expect(
       document.querySelector('textarea')?.getAttribute('placeholder'),
     ).toBe('Hold to talk, tap to type')
+  })
+
+  // The wrapped layout widens the box it measures; the flag must not flip
+  // back just because the draft now fits the wide box.
+  it('keeps the wrapped layout until the draft fits the one-row capsule', () => {
+    let notify = () => {}
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          notify = callback
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      font: '',
+      measureText: (text: string) => ({ width: text.length * 8 }),
+    } as never)
+    const size = { height: 50, width: 120 }
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(
+      () => size.height,
+    )
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(
+      () => size.width,
+    )
+    const style = {
+      minHeight: '32px',
+      lineHeight: '24px',
+      padding: '4px 6px',
+    }
+    const multiline = () =>
+      document.querySelector('.composer')?.hasAttribute('data-multiline')
+    try {
+      // An empty box whose hint wraps stays one row.
+      const view = renderComposer({ value: '', textareaProps: { style } })
+      act(() => notify())
+      expect(multiline()).toBe(false)
+
+      // 24 characters (192px) wrap in the 108px one-row text width.
+      view.rerender({ value: 'Wraps on a narrow phone.' })
+      expect(multiline()).toBe(true)
+
+      // Full width fits it on one line: still wrapped, no flip.
+      Object.assign(size, { height: 32, width: 300 })
+      act(() => notify())
+      expect(multiline()).toBe(true)
+      act(() => notify())
+      expect(multiline()).toBe(true)
+
+      // A draft that fits the one-row capsule goes back to one row.
+      view.rerender({ value: 'Short' })
+      expect(multiline()).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    }
   })
 
   // The full-screen editor is for typing: no hold, no mic.

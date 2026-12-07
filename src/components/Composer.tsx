@@ -19,10 +19,26 @@ import {
 } from '../screens/modelOptions'
 import { BottomSheet } from './BottomSheet'
 import { ComposerSendAction } from './ComposerSendAction'
+import { nextFoldedMultiline } from './composerMultiline'
 import { useT } from '../i18n'
 import type { VoiceInput } from '../speech/VoiceInput'
 
 const ICON = { size: 16, strokeWidth: 2 } as const
+
+let measureContext: CanvasRenderingContext2D | null | undefined
+/** The draft's width on one line in the text box's font, if measurable. */
+function textWidth(text: string, font: string) {
+  if (measureContext === undefined) {
+    try {
+      measureContext = document.createElement('canvas').getContext('2d')
+    } catch {
+      measureContext = null
+    }
+  }
+  if (!measureContext) return undefined
+  measureContext.font = font
+  return measureContext.measureText(text).width
+}
 
 type ComposerProps = {
   value: string
@@ -118,24 +134,54 @@ export function Composer({
   // model and Send, so a photo or a model switch is one tap away.
   const folds = collapsible && !expanded
   const [multiline, setMultiline] = useState(false)
+  const multilineRef = useRef(false)
+  // The text width the one-row capsule offers, kept from the last one-row
+  // measure: the wrapped layout is wider and cannot tell it.
+  const oneRowWidth = useRef<number>()
+  const measureMultiline = useRef<() => void>(() => {})
+  measureMultiline.current = () => {
+    const textarea = textareaRef.current
+    if (!folds || !textarea) return
+    const style = getComputedStyle(textarea)
+    const oneLineHeight = Math.max(
+      parseFloat(style.minHeight),
+      parseFloat(style.lineHeight) +
+        parseFloat(style.paddingTop) +
+        parseFloat(style.paddingBottom),
+    )
+    if (!multilineRef.current)
+      oneRowWidth.current =
+        textarea.clientWidth -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight)
+    const next = nextFoldedMultiline({
+      multiline: multilineRef.current,
+      draft: textarea.value,
+      wraps: textarea.clientHeight > oneLineHeight + 1,
+      fitsOneRow: () => {
+        const width = textWidth(textarea.value, style.font)
+        if (width === undefined || oneRowWidth.current === undefined)
+          return undefined
+        return width <= oneRowWidth.current
+      },
+    })
+    multilineRef.current = next
+    setMultiline(next)
+  }
   useEffect(() => {
     const textarea = textareaRef.current
     if (!folds || !textarea || typeof ResizeObserver === 'undefined') return
     // Observe the autosized textarea: a width change can wrap the same draft
     // without an input event or any change to the toolbar state.
-    const observer = new ResizeObserver(() => {
-      const style = getComputedStyle(textarea)
-      const oneLineHeight = Math.max(
-        parseFloat(style.minHeight),
-        parseFloat(style.lineHeight) +
-          parseFloat(style.paddingTop) +
-          parseFloat(style.paddingBottom),
-      )
-      setMultiline(textarea.clientHeight > oneLineHeight + 1)
-    })
+    const observer = new ResizeObserver(() => measureMultiline.current())
     observer.observe(textarea)
     return () => observer.disconnect()
   }, [folds, textareaRef])
+  // Deleting text in the wrapped layout may not resize the wide box, so the
+  // draft itself is checked too.
+  useEffect(() => {
+    if (typeof ResizeObserver !== 'undefined') measureMultiline.current()
+  }, [value])
   const sendButton = (
     <button
       className={`send${generating ? ' queue-send' : ''}`}
