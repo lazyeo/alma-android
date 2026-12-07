@@ -173,6 +173,13 @@ vi.mock('../terminal/TerminalView', () => ({
   ),
 }))
 
+// Voice input is off unless a test turns it on (the web build has none).
+const speech = vi.hoisted(() => ({ available: false }))
+vi.mock('../speech/nativeSpeech', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../speech/nativeSpeech')>()),
+  speechAvailable: () => speech.available,
+}))
+
 const storage = new Map<string, string>()
 
 function setVisibility(state: DocumentVisibilityState) {
@@ -212,6 +219,7 @@ afterEach(() => {
   chatItems = [{ id: 'm1', kind: 'assistant', text: 'Pane B transcript' }]
   rewindPointsBody = { supported: false }
   location.search = ''
+  speech.available = false
 })
 
 describe('AgentPaneScreen computer links', () => {
@@ -1055,6 +1063,60 @@ describe('AgentPaneScreen pane navigation', () => {
     expect(
       screen.queryByRole('button', { name: 'composer.attachments.add' }),
     ).toBeNull()
+  })
+
+  describe('with voice input', () => {
+    const dictate = () =>
+      screen.queryByRole('button', { name: 'composer.dictate' })
+    const sendButton = () =>
+      screen.queryByRole('button', { name: 'agents.send' })
+    const openChat = async () => {
+      speech.available = true
+      paneId = 'pane-b'
+      const view = render(<AgentPaneScreen />)
+      await waitFor(() =>
+        expect(screen.getByText('Pane B transcript')).toBeTruthy(),
+      )
+      return view
+    }
+
+    it('rests chat on the mic while there is nothing to send', async () => {
+      await openChat()
+      expect(dictate()).not.toBeNull()
+      expect(sendButton()).toBeNull()
+    })
+
+    it('brings Send back for a draft', async () => {
+      await openChat()
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'agents.message' }),
+        { target: { value: 'review it' } },
+      )
+      expect(sendButton()).not.toBeNull()
+      expect(dictate()).toBeNull()
+    })
+
+    it('brings Send back for an attachment alone', async () => {
+      const view = await openChat()
+      const files = view.container.querySelector(
+        'input[type="file"]:not([accept])',
+      ) as HTMLInputElement
+      Object.defineProperty(files, 'files', {
+        configurable: true,
+        value: [new File(['hello'], 'hello.txt', { type: 'text/plain' })],
+      })
+      fireEvent.change(files)
+      await waitFor(() => expect(screen.getByText('hello.txt')).toBeTruthy())
+      expect(sendButton()).not.toBeNull()
+      expect(dictate()).toBeNull()
+    })
+
+    it('keeps Enter in the terminal, with no mic', async () => {
+      await openChat()
+      fireEvent.click(screen.getByRole('button', { name: 'agents.terminal' }))
+      expect(screen.getByRole('button', { name: 'agents.enter' })).toBeTruthy()
+      expect(dictate()).toBeNull()
+    })
   })
 
   it('forwards Backspace from an empty terminal composer', async () => {
