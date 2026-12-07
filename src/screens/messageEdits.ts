@@ -12,9 +12,14 @@ export type MessageEdit = 'branch' | 'delete'
  * Branch and delete name a desktop row id, so they apply only to rows the
  * desktop has stored (not ones still sending or failed) and that sit on the
  * thread's own path (a sub-agent's rows are not in it, and would get a 404).
+ * The row a turn is still writing is not settled yet: branching from it
+ * would copy a partial reply, and deleting it races the generation.
  */
-export function canEditOnDesktop(row: MessageRow) {
-  return canReact(row) && !row.parentToolCallId
+export function canEditOnDesktop(
+  row: MessageRow,
+  { streaming = false }: { streaming?: boolean } = {},
+) {
+  return !streaming && canReact(row) && !row.parentToolCallId
 }
 
 /**

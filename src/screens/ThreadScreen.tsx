@@ -2617,6 +2617,10 @@ function ThreadView({
     startGenerating()
   }
   const actionRetry = actionRow ? messageRetry(roots, actionRow) : undefined
+  // Same rule as the list's streaming row; compared by id because the menu
+  // keeps the row it opened on while deltas replace it.
+  const actionStreaming =
+    generating && Boolean(actionRow) && actionRow?.id === roots.at(-1)?.id
 
   const switchVersion = useCallback(
     async (row: MessageRow, direction: 'prev' | 'next') => {
@@ -3434,10 +3438,14 @@ function ThreadView({
               onMention: () => mentionMessage(actionRow),
               onEditResend: () => editMessage(actionRow),
               onRetry: () => retryMessage(actionRow),
-              canBranch: editSupport.branch && canEditOnDesktop(actionRow),
+              canBranch:
+                editSupport.branch &&
+                canEditOnDesktop(actionRow, { streaming: actionStreaming }),
               branchPending: branching,
               canShare: Boolean(messageText(actionRow.message.parts).trim()),
-              canDelete: editSupport.delete && canEditOnDesktop(actionRow),
+              canDelete:
+                editSupport.delete &&
+                canEditOnDesktop(actionRow, { streaming: actionStreaming }),
               onBranch: () => void branchFromMessage(actionRow),
               onShare: () => void shareMessage(actionRow),
               onDelete: () => {

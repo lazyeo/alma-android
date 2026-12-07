@@ -39,6 +39,11 @@ describe('canEditOnDesktop', () => {
       false,
     )
   })
+
+  it('refuses the row the desktop is still generating', () => {
+    expect(canEditOnDesktop(row('r1'), { streaming: true })).toBe(false)
+    expect(canEditOnDesktop(row('r1'), { streaming: false })).toBe(true)
+  })
 })
 
 describe('withoutMessage', () => {
