@@ -536,10 +536,15 @@ async function reportBoundingSizes(page, selectors) {
     selectors,
   )
   console.log(`composer sizes ${JSON.stringify(sizes)}`)
-  // The folded row's attach and send action are one 32px round slot each.
+  // Attach floats as a 44px round button, the capsule's height; Send is a
+  // 34px round slot inside the capsule.
+  const expected = { '.composer .attach': 44, '.composer .send': 34 }
   for (const size of sizes) {
-    if (Math.abs(size.width - 32) > 0.5 || Math.abs(size.height - 32) > 0.5)
-      throw new Error(`${size.selector} is not 32px: ${JSON.stringify(size)}`)
+    const side = expected[size.selector] ?? 32
+    if (Math.abs(size.width - side) > 0.5 || Math.abs(size.height - side) > 0.5)
+      throw new Error(
+        `${size.selector} is not ${side}px: ${JSON.stringify(size)}`,
+      )
     if (
       size.iconWidth !== undefined &&
       (Math.abs(size.iconWidth - 16) > 0.5 ||
@@ -917,55 +922,50 @@ async function assertHitArea(page, selector) {
   })
 }
 
-// The composer is one field: the shell keeps the panel radius, the controls
-// inside it are concentric with it (the shell radius less the inset), and
-// the text box takes the full width above the tool row however it wraps.
+// The composer is a capsule with floating parts: the capsule keeps one
+// radius however tall, Send or the mic is concentric inside it, attach
+// floats outside it, and the text box is never squeezed by controls.
 async function assertComposerRadius(page, { attachments }) {
   const geometry = await page
     .locator('.thread-detail > .composer-shell')
     .evaluate((shell) => {
       const composer = shell.querySelector('.composer')
-      const editor = composer.querySelector('textarea')
       const entry = composer.querySelector('.composer-entry')
-      const controls = composer.querySelector(':scope > .composer-controls')
-      const control = controls?.querySelector('.send, .composer-mic')
-      const outerStyle = getComputedStyle(shell)
-      const composerStyle = getComputedStyle(composer)
+      const editor = entry.querySelector('textarea')
+      const attach = composer.querySelector('.composer-row > .attach')
+      const action = entry.querySelector('.send, .composer-mic')
+      const entryStyle = getComputedStyle(entry)
+      const rootStyle = getComputedStyle(document.documentElement)
       return {
-        attachments: Boolean(composer.querySelector('.attachment-tray')),
-        radius: outerStyle.borderTopLeftRadius,
-        panelRadius: outerStyle.getPropertyValue('--radius-lg').trim(),
-        innerRadius: control
-          ? getComputedStyle(control).borderTopLeftRadius
-          : '',
-        expectedInner: `${Math.max(
-          parseFloat(outerStyle.getPropertyValue('--radius-lg')) -
-            parseFloat(composerStyle.paddingLeft),
-          4,
-        )}px`,
-        controlsBelow: Boolean(
-          controls &&
-          controls.getBoundingClientRect().top >=
-            entry.getBoundingClientRect().bottom - 0.5,
-        ),
+        attachments: Boolean(entry.querySelector('.attachment-tray')),
+        shellBorder: getComputedStyle(shell).borderTopWidth,
+        radius: entryStyle.borderTopLeftRadius,
+        capsuleRadius: rootStyle
+          .getPropertyValue('--composer-capsule-radius')
+          .trim(),
+        actionRound:
+          action &&
+          parseFloat(getComputedStyle(action).borderTopLeftRadius) >=
+            action.getBoundingClientRect().width / 2,
+        attachOutside: Boolean(attach && !entry.contains(attach)),
         editorWidth: editor.getBoundingClientRect().width,
         entryWidth: entry.getBoundingClientRect().width,
       }
     })
-  console.log('composer field geometry', JSON.stringify(geometry))
+  console.log('composer capsule geometry', JSON.stringify(geometry))
   if (geometry.attachments !== attachments)
     throw new Error('composer fixture did not reach the requested layout')
-  if (geometry.radius !== geometry.panelRadius)
+  if (geometry.shellBorder !== '0px')
+    throw new Error('the composer shell should draw no card of its own')
+  if (geometry.radius !== geometry.capsuleRadius)
     throw new Error(
-      `composer radius should be ${geometry.panelRadius}, got ${geometry.radius}`,
+      `capsule radius should be ${geometry.capsuleRadius}, got ${geometry.radius}`,
     )
-  if (geometry.innerRadius !== geometry.expectedInner)
-    throw new Error(
-      `composer controls should be concentric (${geometry.expectedInner}), got ${geometry.innerRadius}`,
-    )
-  if (!geometry.controlsBelow)
-    throw new Error('composer tool row should sit below the text box')
-  if (geometry.editorWidth < geometry.entryWidth - 40)
+  if (!geometry.actionRound)
+    throw new Error('send or the mic should be round inside the capsule')
+  if (!geometry.attachOutside)
+    throw new Error('attach should float outside the capsule')
+  if (geometry.editorWidth < geometry.entryWidth - 70)
     throw new Error(
       `composer text box is squeezed: ${JSON.stringify(geometry)}`,
     )
@@ -1055,47 +1055,47 @@ async function assertComposerSpacing(page, kind) {
       '.split-start-composer, .composer-shell',
     )
     const composer = shell?.querySelector('.composer')
-    const textarea = composer?.querySelector('textarea')
-    const attach = composer?.querySelector('.attach')
-    const send = composer?.querySelector('.send')
+    const capsule = composer?.querySelector('.composer-entry')
+    const textarea = capsule?.querySelector('textarea')
+    const attach = composer?.querySelector('.composer-row > .attach')
+    const send = capsule?.querySelector('.send')
     if (
       !(shell instanceof HTMLElement) ||
-      !(composer instanceof HTMLElement) ||
+      !(capsule instanceof HTMLElement) ||
       !(textarea instanceof HTMLElement) ||
       !(attach instanceof HTMLElement) ||
       !(send instanceof HTMLElement)
     )
       throw new Error('composer geometry target missing')
     const shellRect = shell.getBoundingClientRect()
+    const capsuleRect = capsule.getBoundingClientRect()
     const textareaRect = textarea.getBoundingClientRect()
     const attachRect = attach.getBoundingClientRect()
     const sendRect = send.getBoundingClientRect()
-    const shellStyle = getComputedStyle(shell)
-    const borderLeft = Number.parseFloat(shellStyle.borderLeftWidth)
-    const borderRight = Number.parseFloat(shellStyle.borderRightWidth)
-    const borderBottom = Number.parseFloat(shellStyle.borderBottomWidth)
     return {
-      bottomGap: shellRect.bottom - borderBottom - sendRect.bottom,
-      leftGap: attachRect.left - (shellRect.left + borderLeft),
-      rightGap: shellRect.right - borderRight - sendRect.right,
+      // Send sits concentric in the capsule's end.
+      bottomGap: capsuleRect.bottom - sendRect.bottom,
+      rightGap: capsuleRect.right - sendRect.right,
+      // Attach floats at the frame's start, its bottom on the capsule's.
+      attachLeftGap: attachRect.left - shellRect.left,
+      attachBottomGap: capsuleRect.bottom - attachRect.bottom,
+      textInset: textareaRect.left - capsuleRect.left,
       textareaTextLeft:
         textareaRect.left +
         Number.parseFloat(getComputedStyle(textarea).paddingLeft),
       attachVisualLeft: attachRect.left,
     }
   })
-  // A thread's composer is the folded row, inset 6px inside its capsule;
-  // a new thread's controls row keeps the composer's padding.
-  const [low, high] = kind.startsWith('start') ? [8, 10] : [5, 7]
-  const [bottomLow, bottomHigh] = kind.startsWith('start') ? [7, 9] : [5, 7]
-  for (const side of ['leftGap', 'rightGap'])
-    if (geometry[side] < low || geometry[side] > high)
-      throw new Error(
-        `${kind} composer ${side} wrong: ${JSON.stringify(geometry)}`,
-      )
-  if (geometry.bottomGap < bottomLow || geometry.bottomGap > bottomHigh)
+  const within = (value, low, high) => value >= low && value <= high
+  if (
+    !within(geometry.bottomGap, 3.5, 5.5) ||
+    !within(geometry.rightGap, 3.5, 5.5) ||
+    !within(geometry.attachLeftGap, -0.5, 0.5) ||
+    !within(geometry.attachBottomGap, -0.5, 0.5) ||
+    !within(geometry.textInset, 13, 16)
+  )
     throw new Error(
-      `${kind} composer bottom gap wrong: ${JSON.stringify(geometry)}`,
+      `${kind} composer spacing wrong: ${JSON.stringify(geometry)}`,
     )
   await assertHitArea(page, '.composer .attach')
   await assertHitArea(page, '.composer .send')
@@ -2856,7 +2856,7 @@ const shots = [
       })
       await page.locator('.latest-jump.above-activity').waitFor()
       await assertHitArea(page, '.activity-bar-stop')
-      // The tool row fits: the model chip shortens instead.
+      // The chips fit: the model chip shortens instead.
       const fit = await page
         .locator('.composer > .composer-controls')
         .evaluate((node) => ({
@@ -2896,10 +2896,12 @@ const shots = [
     route: `${DESKTOP}?new=1`,
     ready: '.split-start-composer .composer',
     async act(page) {
-      const fit = await page.locator('.composer-options').evaluate((node) => ({
-        scrollWidth: node.scrollWidth,
-        clientWidth: node.clientWidth,
-      }))
+      const fit = await page
+        .locator('.split-start-composer .composer > .composer-controls')
+        .evaluate((node) => ({
+          scrollWidth: node.scrollWidth,
+          clientWidth: node.clientWidth,
+        }))
       if (fit.scrollWidth > fit.clientWidth)
         throw new Error(
           `start composer options overflow: ${JSON.stringify(fit)}`,
@@ -6058,11 +6060,13 @@ async function assertAgentPaneGeometry(page) {
       keysToComposer: keyRowRect ? composerRect.top - keyRowRect.bottom : null,
     }
   })
-  if (Math.abs(geometry.paneLeft - geometry.composerLeft) > 1)
-    throw new Error(`agent composer left mismatch: ${JSON.stringify(geometry)}`)
-  if (Math.abs(geometry.paneRight - geometry.composerRight) > 1)
+  // The composer floats in the pane with the thread composer's even
+  // inset on both sides.
+  const insetLeft = geometry.composerLeft - geometry.paneLeft
+  const insetRight = geometry.paneRight - geometry.composerRight
+  if (insetLeft < 0 || insetLeft > 16 || Math.abs(insetLeft - insetRight) > 1)
     throw new Error(
-      `agent composer right mismatch: ${JSON.stringify(geometry)}`,
+      `agent composer inset mismatch: ${JSON.stringify(geometry)}`,
     )
   if (
     geometry.terminalLeft !== undefined &&
@@ -7475,6 +7479,10 @@ const composerSurfaceShots = composerSurfaces.flatMap((surface) =>
         await box.waitFor()
         if (state === 'rest') return
         await box.fill(state === 'short' ? COMPOSER_SHORT : COMPOSER_LONG)
+        // A short line also shows fast mode on, where the model offers it.
+        const fast = page.locator('.composer-fast')
+        if (state === 'short' && (await fast.count()))
+          await fast.first().click()
         await box.focus()
         if (state !== 'fullscreen') return
         await page.getByRole('button', { name: '展开编辑器' }).click()
