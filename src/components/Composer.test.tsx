@@ -74,24 +74,25 @@ const MODELS = [
 afterEach(cleanup)
 
 describe('the composer', () => {
-  // The text owns the full width on top; the tools ride one row below it,
-  // so no control ever squeezes the draft.
-  it('puts the text on top and attach, the model and the send action below', () => {
+  // The capsule holds only the text and the send action; attach floats
+  // beside it and the model chip above it, so nothing squeezes the draft.
+  it('floats the chips above and attach beside a capsule of text and send', () => {
     renderComposer({
       models: MODELS,
       model: 'p1:claude-opus',
       voice: voice(),
     })
-    const row = document.querySelector('.composer > .composer-controls')!
+    const chips = document.querySelector('.composer > .composer-controls')!
+    const row = document.querySelector('.composer > .composer-row')!
     const chip = screen.getByRole('button', { name: /Claude Opus/ })
-    expect(entry().contains(box())).toBe(true)
-    expect(follows(entry(), row)).toBe(true)
-    for (const control of [attach()!, chip, mic()!]) {
-      expect(row.contains(control)).toBe(true)
-      expect(entry().contains(control)).toBe(false)
-    }
-    expect(follows(attach()!, chip)).toBe(true)
-    expect(follows(chip, mic()!)).toBe(true)
+    expect(chips.contains(chip)).toBe(true)
+    expect(follows(chips, row)).toBe(true)
+    expect(row.contains(attach()!)).toBe(true)
+    expect(entry().contains(attach()!)).toBe(false)
+    expect(follows(attach()!, entry())).toBe(true)
+    for (const control of [box(), mic()!])
+      expect(entry().contains(control)).toBe(true)
+    expect(entry().hasAttribute('data-hold-area')).toBe(true)
   })
 
   it('has no options arrow and no hidden options row', () => {
@@ -128,18 +129,28 @@ describe('the composer', () => {
     expect(chip.textContent).toBe('Claude OpusHigh')
   })
 
-  it('marks fast mode on the chip while it is on', () => {
+  // Fast mode is a chip of its own, one tap from the composer.
+  it('toggles fast mode from its own chip', () => {
+    const onFastModeChange = vi.fn()
     renderComposer({
       models: MODELS,
       model: 'p1:claude-opus',
-      effort: 'high',
       fastMode: true,
+      onFastModeChange,
+    })
+    const fast = screen.getByRole('button', { name: 'Fast mode' })
+    expect(fast.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(fast)
+    expect(onFastModeChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers no fast chip for a model without fast mode', () => {
+    renderComposer({
+      models: MODELS,
+      model: 'p1:claude-haiku',
       onFastModeChange: vi.fn(),
     })
-    const chip = screen.getByRole('button', {
-      name: 'Model: Claude Opus, reasoning effort: High, fast mode on',
-    })
-    expect(chip.querySelector('.composer-model-fast')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: 'Fast mode' })).toBeNull()
   })
 
   it('has no model chip without models (a Herdr chat)', () => {
@@ -251,7 +262,7 @@ describe('the composer', () => {
 })
 
 describe("a new thread's composer", () => {
-  it('puts attach, project and model below the text, the send action last', () => {
+  it('floats the project before the model, attach beside the capsule', () => {
     renderComposer({
       models: MODELS,
       model: 'p1:claude-opus',
@@ -260,15 +271,13 @@ describe("a new thread's composer", () => {
       onProjectChange: vi.fn(),
       voice: voice(),
     })
-    const row = document.querySelector('.composer-controls')!
-    expect(follows(entry(), row)).toBe(true)
+    const chips = document.querySelector('.composer > .composer-controls')!
     const project = screen.getByRole('button', { name: /Alma/ })
     const chip = screen.getByRole('button', { name: /Claude Opus/ })
-    for (const control of [attach()!, project, chip, mic()!])
-      expect(row.contains(control)).toBe(true)
-    expect(follows(attach()!, project)).toBe(true)
+    for (const control of [project, chip])
+      expect(chips.contains(control)).toBe(true)
     expect(follows(project, chip)).toBe(true)
-    expect(follows(chip, mic()!)).toBe(true)
+    expect(follows(attach()!, mic()!)).toBe(true)
   })
 })
 
@@ -305,16 +314,12 @@ describe('the model sheet', () => {
     expect(document.querySelector('.composer .lucide-brain')).toBeNull()
   })
 
-  it('holds the fast mode switch, with no separate fast chip', () => {
-    const { onFastModeChange } = openSheet({ fastMode: false })
-    expect(document.querySelector('.fast-chip')).toBeNull()
-    const toggle = screen.getByRole('switch', { name: 'Fast mode' })
-    expect(toggle.getAttribute('aria-checked')).toBe('false')
-    fireEvent.click(toggle)
-    expect(onFastModeChange).toHaveBeenCalledTimes(1)
+  it('leaves fast mode to its chip', () => {
+    openSheet({ fastMode: false, onFastModeChange: vi.fn() })
+    expect(screen.queryByRole('switch', { name: 'Fast mode' })).toBeNull()
   })
 
-  it('offers no effort or fast mode for a model without them', () => {
+  it('offers no effort for a model without it', () => {
     openSheet({ model: 'p1:claude-haiku' })
     expect(screen.getByRole('dialog').textContent).not.toContain(
       'Reasoning effort',

@@ -97,10 +97,11 @@ type ComposerProps = {
 type Sheet = 'project' | 'model' | null
 
 /**
- * The one composer: the text on top, as tall as the draft (it grows, then
- * scrolls, and offers the full-screen editor), and one tool row below it,
- * attach first and the mic or Send last. A thread, Alma's conversation,
- * a new thread and a Herdr chat all use it.
+ * The one composer: a capsule holding the text and the mic or Send, as
+ * tall as the draft (it grows, then scrolls, and offers the full-screen
+ * editor); attach floats beside it, and the project, model and fast mode
+ * float above it as chips. A thread, Alma's conversation, a new thread and
+ * a Herdr chat all use it.
  */
 export function Composer({
   value,
@@ -147,7 +148,6 @@ export function Composer({
   const efforts = reasoningEffortsForModel(selected)
   const offersEffort = supportsReasoningEffort(selected) && efforts.length > 0
   const offersFastMode = supportsFastMode(selected) && Boolean(onFastModeChange)
-  const fastOn = offersFastMode && fastMode
   // Past a few lines the draft offers the full-screen editor. Measured
   // from the box itself, so a draft set from outside (a restored draft, a
   // quote, a reference) counts the same as typing.
@@ -212,40 +212,25 @@ export function Composer({
   const modelName = shortModelName(selected)
   const chipEffort =
     offersEffort && effort !== 'off' ? effortLabel(effort) : undefined
-  // The chip carries the model, its effort and fast mode at a glance; all
-  // three change in the model sheet.
+  // The chip carries the model and its effort at a glance; both change in
+  // the model sheet. Fast mode is a chip of its own, one tap.
   const modelChip = models ? (
     <button
       className="composer-chip composer-model"
       aria-haspopup="dialog"
       aria-label={
         chipEffort
-          ? t(
-              fastOn
-                ? 'composer.modelChip.withEffortFast'
-                : 'composer.modelChip.withEffort',
-              { model: modelName, effort: chipEffort },
-            )
-          : t(
-              fastOn
-                ? 'composer.modelChip.plainFast'
-                : 'composer.modelChip.plain',
-              { model: modelName },
-            )
+          ? t('composer.modelChip.withEffort', {
+              model: modelName,
+              effort: chipEffort,
+            })
+          : t('composer.modelChip.plain', { model: modelName })
       }
       onClick={() => {
         void haptic('selection')
         setSheet('model')
       }}
     >
-      {fastOn ? (
-        <Zap
-          size={13}
-          strokeWidth={2}
-          className="composer-model-fast"
-          aria-hidden="true"
-        />
-      ) : null}
       <span className="composer-model-name">{modelName}</span>
       {chipEffort ? (
         <span className="composer-model-effort">{chipEffort}</span>
@@ -253,92 +238,115 @@ export function Composer({
       <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
     </button>
   ) : null
+  const fastToggle = offersFastMode ? (
+    <button
+      type="button"
+      className="composer-chip composer-fast"
+      aria-pressed={fastMode}
+      aria-label={t('composer.fastMode')}
+      onClick={() => {
+        void haptic('selection')
+        onFastModeChange?.()
+      }}
+    >
+      <Zap size={14} strokeWidth={2} aria-hidden="true" />
+      <span>{t('composer.fast')}</span>
+    </button>
+  ) : null
+  const projectChip = onProjectChange ? (
+    <button
+      className="composer-chip"
+      aria-haspopup="dialog"
+      onClick={() => setSheet('project')}
+    >
+      <span>{project?.name || t('composer.noProject')}</span>
+      <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+    </button>
+  ) : null
+  const chips =
+    projectChip || modelChip || fastToggle ? (
+      <div className="composer-controls">
+        {projectChip}
+        {modelChip}
+        {fastToggle}
+      </div>
+    ) : null
   return (
     <>
       <div
         className={`composer${expanded ? ' expanded' : ''}${className ? ` ${className}` : ''}`}
       >
         {leading}
-        {attachmentTray}
-        <div
-          className="composer-entry"
-          data-expandable={expandable || undefined}
-        >
-          {/* What a long press on the empty box turns into the hold. */}
+        {/* The options float above the field as chips of their own. */}
+        {chips}
+        <div className="composer-row">
+          {attachmentControl}
+          {/* The capsule: the text and the mic or Send. A long press on the
+              empty box charges it into the hold. */}
           <div
-            className="composer-input"
+            className="composer-entry"
             data-hold-area
             data-charging={voice?.charging || undefined}
+            data-expandable={expandable || undefined}
           >
-            {inputBackdrop}
-            <textarea
-              {...textareaProps}
-              // The full-screen editor is for typing: no long press there.
-              {...(expanded ? undefined : voice?.textHold)}
-              ref={textareaRef}
-              rows={1}
-              value={value}
-              // The empty box says what a tap and a hold do; the full-screen
-              // editor is for typing only.
-              placeholder={(!expanded && voice?.hint) || placeholder}
-              onChange={(event) =>
-                onChange(
-                  event.target.value,
-                  event.target,
-                  (event.nativeEvent as InputEvent).isComposing,
-                )
-              }
-              onCompositionStart={(event) => {
-                composing.current = true
-                textareaProps?.onCompositionStart?.(event)
-              }}
-              onCompositionEnd={(event) => {
-                composing.current = false
-                textareaProps?.onCompositionEnd?.(event)
-              }}
-              onKeyDown={(event) => {
-                if (composing.current) return
-                if (onTextareaKeyDown?.(event) === true) return
-                if (
-                  event.key === 'Enter' &&
-                  !event.nativeEvent.isComposing &&
-                  (event.metaKey || event.ctrlKey)
-                ) {
-                  event.preventDefault()
-                  onSend()
-                }
-              }}
-            />
-          </div>
-          {expandable ? (
-            <button
-              type="button"
-              className="expand-editor"
-              aria-label={t('composer.expandEditor')}
-              onClick={onExpand}
-            >
-              <Maximize2 {...ICON} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-        {trailing}
-        <div className="composer-controls">
-          {attachmentControl}
-          <div className="composer-options">
-            {onProjectChange ? (
+            {attachmentTray}
+            <div className="composer-entry-line">
+              <div className="composer-input">
+                {inputBackdrop}
+                <textarea
+                  {...textareaProps}
+                  // The full-screen editor is for typing: no long press there.
+                  {...(expanded ? undefined : voice?.textHold)}
+                  ref={textareaRef}
+                  rows={1}
+                  value={value}
+                  // The empty box says what a tap and a hold do; the
+                  // full-screen editor is for typing only.
+                  placeholder={(!expanded && voice?.hint) || placeholder}
+                  onChange={(event) =>
+                    onChange(
+                      event.target.value,
+                      event.target,
+                      (event.nativeEvent as InputEvent).isComposing,
+                    )
+                  }
+                  onCompositionStart={(event) => {
+                    composing.current = true
+                    textareaProps?.onCompositionStart?.(event)
+                  }}
+                  onCompositionEnd={(event) => {
+                    composing.current = false
+                    textareaProps?.onCompositionEnd?.(event)
+                  }}
+                  onKeyDown={(event) => {
+                    if (composing.current) return
+                    if (onTextareaKeyDown?.(event) === true) return
+                    if (
+                      event.key === 'Enter' &&
+                      !event.nativeEvent.isComposing &&
+                      (event.metaKey || event.ctrlKey)
+                    ) {
+                      event.preventDefault()
+                      onSend()
+                    }
+                  }}
+                />
+              </div>
+              {sendAction}
+            </div>
+            {expandable ? (
               <button
-                className="composer-chip"
-                aria-haspopup="dialog"
-                onClick={() => setSheet('project')}
+                type="button"
+                className="expand-editor"
+                aria-label={t('composer.expandEditor')}
+                onClick={onExpand}
               >
-                <span>{project?.name || t('composer.noProject')}</span>
-                <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+                <Maximize2 {...ICON} aria-hidden="true" />
               </button>
             ) : null}
-            {modelChip}
           </div>
-          {sendAction}
         </div>
+        {trailing}
         {voice?.view}
       </div>
       {sheet === 'project' ? (
@@ -376,7 +384,7 @@ export function Composer({
           className="model-sheet"
           onClose={() => setSheet(null)}
         >
-          {/* Effort and fast mode first: the model list can be long. */}
+          {/* Effort first: the model list can be long. */}
           {offersEffort ? (
             <div className="sheet-group">
               <h3>{t('composer.effort.title')}</h3>
@@ -394,28 +402,6 @@ export function Composer({
                   />
                 ))}
               </div>
-            </div>
-          ) : null}
-          {offersFastMode ? (
-            <div className="sheet-list">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={fastMode}
-                className="sheet-row compact composer-fast-row"
-                onClick={() => {
-                  void haptic('selection')
-                  onFastModeChange?.()
-                }}
-              >
-                <span className="sheet-row-copy">
-                  <span>{t('composer.fastMode')}</span>
-                </span>
-                {/* The settings switch's look; the row is the switch. */}
-                <span className="settings-switch" aria-hidden="true">
-                  <span />
-                </span>
-              </button>
             </div>
           ) : null}
           {groups.map((group) => (

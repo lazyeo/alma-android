@@ -281,6 +281,7 @@ const models = [
       reasoning: true,
       reasoningLevels: ['low', 'medium', 'high'],
       vision: true,
+      serviceTiers: ['default', 'priority'],
     },
   },
   {

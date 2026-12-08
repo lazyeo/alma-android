@@ -10502,8 +10502,12 @@ dialog:focus,
 .agent-composer.composer-shell {
   position: relative;
   flex: 0 0 auto;
+  width: auto;
   min-width: 0;
-  margin-inline: max(10px, var(--safe-left)) max(10px, var(--safe-right));
+  /* Herdr's content inset: attach lines up with the terminal's key row,
+     which already leaves its gap above. */
+  margin-top: 0;
+  margin-inline: max(14px, var(--safe-left)) max(14px, var(--safe-right));
 }
 .agent-command-popover {
   position: absolute;
@@ -12240,4 +12244,213 @@ textarea[data-hold-to-talk]:placeholder-shown {
 .sheet-footer > .voice-sheet-primary {
   width: 100%;
   min-height: 48px;
+}
+
+/* The composer as a capsule with floating controls (Composer). The shell
+   is only a frame: its accessories (goal, recipe, queue) are cards of their
+   own above the composer, and the composer is three floating parts: the
+   option chips (project, model, fast) above, attach beside, and the
+   capsule holding the text and the mic or Send. One line is a pill; a
+   taller draft keeps the same corner radius, so it stays one capsule. */
+:root {
+  --composer-capsule: 44px;
+  --composer-capsule-radius: 22px;
+  --composer-capsule-inset: 4px;
+}
+.composer-shell,
+.split-start-composer {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.composer-shell:focus-within {
+  border-color: transparent;
+}
+.composer-shell
+  > :not(.composer):not(.agent-command-popover):not(.ref-picker):not(
+    .editing-banner
+  ) {
+  margin-bottom: 6px;
+  overflow: hidden;
+  border: var(--border-hairline) solid var(--gray-7);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.composer-shell .queue-panel {
+  border-bottom: 0;
+}
+.composer.composer {
+  gap: 6px;
+  padding: 0;
+}
+.composer > .composer-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+}
+.composer > .composer-controls > .composer-chip {
+  flex: 0 1 auto;
+  height: 30px;
+  min-height: 30px;
+  gap: 5px;
+  padding: 0 11px 0 12px;
+  border: var(--border-hairline) solid var(--gray-7);
+  border-radius: var(--radius-full);
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.composer > .composer-controls > .composer-chip::before {
+  content: '';
+  position: absolute;
+  inset: -7px -3px;
+}
+.composer > .composer-controls > .composer-fast {
+  flex: 0 0 auto;
+  gap: 4px;
+  padding-inline: 10px 12px;
+}
+.composer > .composer-controls > .composer-fast[aria-pressed='true'] {
+  border-color: var(--accent-7);
+  background: var(--accent-3);
+  color: var(--accent-11);
+}
+.composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+/* Attach (or a Herdr terminal's key row toggle) floats beside the capsule
+   as a round button of the capsule's height. */
+.composer .composer-row > .attach,
+.composer .composer-row > .agent-keys-visibility {
+  position: relative;
+  flex: 0 0 var(--composer-capsule);
+  width: var(--composer-capsule);
+  height: var(--composer-capsule);
+  min-width: var(--composer-capsule);
+  min-height: var(--composer-capsule);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: var(--border-hairline) solid var(--gray-7);
+  border-radius: var(--radius-full);
+  background: var(--card);
+  color: var(--foreground);
+}
+.composer .composer-row > .attach::before,
+.composer .composer-row > .agent-keys-visibility::before {
+  inset: -3px;
+}
+.composer .composer-row > .attach:active,
+.composer .composer-row > .agent-keys-visibility:active {
+  background: var(--muted);
+}
+.composer .composer-entry {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: var(--composer-capsule-inset);
+  padding-inline-start: 14px;
+  border: var(--border-hairline) solid var(--gray-7);
+  border-radius: var(--composer-capsule-radius);
+  background: var(--card);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+/* Typing, the capsule firms up its edge a step; no ring, no accent. */
+.composer .composer-entry:focus-within {
+  border-color: var(--gray-8);
+}
+.composer-entry > .attachment-tray {
+  padding: 8px var(--composer-capsule-inset) 4px 0;
+}
+.composer-entry-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+.composer-entry-line > .composer-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-radius: 0;
+}
+.composer .composer-entry textarea,
+.composer .composer-entry .composer-highlight {
+  min-height: 34px;
+  padding: 6px 2px 6px 0;
+  border-radius: 0;
+}
+.composer .composer-entry[data-expandable] textarea,
+.composer .composer-entry[data-expandable] .composer-highlight {
+  padding-inline-end: 30px;
+}
+/* Send or the mic: one round slot at the capsule's end, concentric with
+   it (the capsule radius less its inset). */
+.composer .composer-entry-line > .send,
+.composer .composer-entry-line > .composer-mic {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 1px;
+  border-radius: var(--radius-full);
+}
+.composer .composer-entry-line > .send::before,
+.composer .composer-entry-line > .composer-mic::before {
+  inset: calc(-1 * var(--composer-capsule-inset));
+  /* The capsule's corner beyond the slot is Send's too, not a dead edge. */
+  inset-inline-end: -8px;
+  inset-block-end: -8px;
+}
+.composer .composer-entry > .expand-editor {
+  top: var(--composer-capsule-inset);
+  right: var(--composer-capsule-inset);
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+}
+/* The whole capsule charges into the hold, mic and all. */
+.composer-entry[data-hold-area][data-charging='true'] {
+  border-color: var(--accent-9);
+}
+.composer-entry[data-hold-area][data-charging='true'] .composer-mic {
+  color: var(--accent-contrast);
+}
+/* Full screen, the capsule fills the height above its floating parts. */
+.fullscreen-editor > .composer {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.fullscreen-editor .composer-row {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+.fullscreen-editor .composer-row > .attach {
+  align-self: flex-end;
+}
+.fullscreen-editor .composer .composer-entry {
+  flex: 1;
+  min-height: 0;
+}
+.fullscreen-editor .composer-entry-line {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+.fullscreen-editor .composer-entry-line > .send {
+  align-self: flex-end;
 }

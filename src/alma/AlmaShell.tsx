@@ -281,47 +281,49 @@ export function AlmaShell({
         </div>
       </div>
       <footer className="composer-shell" aria-hidden="true">
-        {/* The thread's composer at rest (Composer): the text box, then
-            attach, the model and the send action. The thread fetches its
-            models after it mounts, so its chip first reads the fallback
-            name; the shell draws that same chip so nothing moves at the
-            hand-off. */}
+        {/* The thread's composer at rest (Composer): the model chip above,
+            attach beside the capsule, the mic or Send inside it. The thread
+            fetches its models after it mounts, so its chip first reads the
+            fallback name; the shell draws that same chip so nothing moves
+            at the hand-off. */}
         <div className="composer">
-          <div className="composer-entry">
-            <div className="composer-input">
-              <textarea
-                rows={1}
-                readOnly
-                tabIndex={-1}
-                placeholder={
-                  speechAvailable()
-                    ? t('speech.hold.boxHint')
-                    : t('thread.placeholder.message')
-                }
-              />
-            </div>
-          </div>
           <div className="composer-controls">
+            <span className="composer-chip composer-model">
+              <span className="composer-model-name">
+                {shortModelName(undefined)}
+              </span>
+              <ChevronDown size={14} strokeWidth={2} />
+            </span>
+          </div>
+          <div className="composer-row">
             <span className="attach">
               <Plus size={16} strokeWidth={2} />
             </span>
-            <div className="composer-options">
-              <span className="composer-chip composer-model">
-                <span className="composer-model-name">
-                  {shortModelName(undefined)}
-                </span>
-                <ChevronDown size={14} strokeWidth={2} />
-              </span>
+            <div className="composer-entry">
+              <div className="composer-entry-line">
+                <div className="composer-input">
+                  <textarea
+                    rows={1}
+                    readOnly
+                    tabIndex={-1}
+                    placeholder={
+                      speechAvailable()
+                        ? t('speech.hold.boxHint')
+                        : t('thread.placeholder.message')
+                    }
+                  />
+                </div>
+                {speechAvailable() ? (
+                  <span className="composer-mic">
+                    <Mic size={16} strokeWidth={2} />
+                  </span>
+                ) : (
+                  <button type="button" className="send" disabled tabIndex={-1}>
+                    <ArrowUp size={16} strokeWidth={2} />
+                  </button>
+                )}
+              </div>
             </div>
-            {speechAvailable() ? (
-              <span className="composer-mic">
-                <Mic size={16} strokeWidth={2} />
-              </span>
-            ) : (
-              <button type="button" className="send" disabled tabIndex={-1}>
-                <ArrowUp size={16} strokeWidth={2} />
-              </button>
-            )}
           </div>
         </div>
       </footer>

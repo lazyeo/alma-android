@@ -18,6 +18,7 @@ export const composer = {
       ultra: 'Ultra',
     },
   },
+  fast: 'Fast',
   fastMode: 'Fast mode',
   send: 'Send message',
   queueFollowUp: 'Queue follow-up',
@@ -25,8 +26,6 @@ export const composer = {
   modelChip: {
     plain: 'Model: {model}',
     withEffort: 'Model: {model}, reasoning effort: {effort}',
-    plainFast: 'Model: {model}, fast mode on',
-    withEffortFast: 'Model: {model}, reasoning effort: {effort}, fast mode on',
   },
   expandEditor: 'Expand editor',
   uploading: 'Uploading…',

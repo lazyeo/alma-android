@@ -20,28 +20,22 @@ const threadSource = readFileSync(
 const styles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
 
 describe('shared composer layout', () => {
-  it('renders the tray, then the text box, then the tool row', () => {
+  // Chips above; then attach beside the capsule, which holds the tray, the
+  // text and the send action.
+  it('renders the chips, then attach, then the capsule with tray, text and send', () => {
     const order = [
-      '{attachmentTray}',
+      '{chips}',
+      'className="composer-row"',
+      '{attachmentControl}',
       'className="composer-entry"',
-      'className="composer-controls"',
+      '{attachmentTray}',
+      'className="composer-input"',
+      '{sendAction}',
     ].map((marker) => composerSource.indexOf(marker))
     expect(order.every((index) => index > 0)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
-    expect(startSource).toContain('attachmentTray=')
-  })
-
-  // The tool row is attach, the model chip, then the mic or Send.
-  it('ends the tool row with the shared mic or Send action', () => {
-    const controls = composerSource.slice(
-      composerSource.indexOf('className="composer-controls"'),
-    )
-    const order = ['{attachmentControl}', '{modelChip}', '{sendAction}'].map(
-      (marker) => controls.indexOf(marker),
-    )
-    expect(order.every((index) => index > 0)).toBe(true)
-    expect([...order].sort((a, b) => a - b)).toEqual(order)
     expect(composerSource).toContain('<ComposerSendAction')
+    expect(startSource).toContain('attachmentTray=')
   })
 
   // A thread, Alma's conversation (a persona thread) and a Herdr chat all
@@ -73,7 +67,7 @@ describe('shared composer layout', () => {
       /\.composer textarea \{[^}]*max-height: min\(40dvh, 288px\);[^}]*field-sizing: content;/s,
     )
     expect(styles).toMatch(
-      /\.composer-entry > \.composer-input \{[^}]*flex: 1 1 auto;/s,
+      /\.composer-entry-line > \.composer-input \{[^}]*flex: 1 1 auto;/s,
     )
   })
 
@@ -96,11 +90,16 @@ describe('shared composer layout', () => {
     )
   })
 
-  it('fits composer options without horizontal scrolling', () => {
-    expect(composerSource).toContain('className="composer-options"')
-    expect(styles).toMatch(/\.composer-options \{[^}]*overflow-x: visible;/s)
-    expect(styles).toMatch(/\.composer-chip \{[^}]*flex: 1 1 auto;/s)
-    expect(styles).not.toMatch(/\.composer-chip \{[^}]*max-width:/s)
+  // One line is a pill; a taller draft keeps the corner, so it stays one
+  // capsule, and send sits concentric inside it.
+  it('keeps one capsule radius however tall the draft', () => {
+    expect(styles).toMatch(/--composer-capsule-radius: 22px;/)
+    expect(styles).toMatch(
+      /\.composer \.composer-entry \{[^}]*border-radius: var\(--composer-capsule-radius\);/s,
+    )
+    expect(styles).toMatch(
+      /\.composer \.composer-entry-line > \.send,\n\.composer \.composer-entry-line > \.composer-mic \{[^}]*border-radius: var\(--radius-full\);/s,
+    )
   })
 
   it('includes the bottom safe area in the composer visual margin', () => {

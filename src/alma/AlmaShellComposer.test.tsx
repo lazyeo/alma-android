@@ -33,30 +33,32 @@ describe('AlmaShell composer', () => {
       </MemoryRouter>,
     )
 
-  it('draws the text box, then attach, the model and the mic below it', () => {
+  it('draws the model chip above, then attach beside the capsule and its mic', () => {
     speech.available = true
     renderShell()
     const composer = document.querySelector('.composer')!
-    const [entry, controls] = [...composer.children]
+    const [chips, row] = [...composer.children]
+    expect(chips.className).toBe('composer-controls')
+    // The same chip, with the label the thread shows before its models
+    // load, so nothing moves at the hand-off.
+    expect(chips.querySelector('.composer-model')?.textContent).toBe('Model')
+    expect(row.className).toBe('composer-row')
+    const [attach, entry] = [...row.children]
+    expect(attach.querySelector('.lucide-plus')).not.toBeNull()
     expect(entry.className).toBe('composer-entry')
     expect(entry.querySelector('textarea')?.placeholder).toBe(
       'Hold to talk, tap to type',
     )
-    expect(controls.className).toBe('composer-controls')
-    const [attach, options, action] = [...controls.children]
-    expect(attach.querySelector('.lucide-plus')).not.toBeNull()
-    // The same chip, with the label the thread shows before its models
-    // load, so nothing moves at the hand-off.
-    const model = options.querySelector('.composer-model')!
-    expect(model.textContent).toBe('Model')
-    expect(action.classList.contains('composer-mic')).toBe(true)
+    const action = entry.querySelector('.composer-entry-line')!.lastElementChild
+    expect(action?.classList.contains('composer-mic')).toBe(true)
   })
 
   it('draws a disabled Send where there is no voice input', () => {
     speech.available = false
     renderShell()
-    const action =
-      document.querySelector('.composer-controls')!.lastElementChild
+    const action = document.querySelector(
+      '.composer-entry-line',
+    )!.lastElementChild
     expect(action?.classList.contains('send')).toBe(true)
     expect(action?.hasAttribute('disabled')).toBe(true)
   })
