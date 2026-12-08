@@ -13,64 +13,83 @@ const herdrSource = readFileSync(
   new URL('../herdr/HerdrScreens.tsx', import.meta.url),
   'utf8',
 )
+const threadSource = readFileSync(
+  new URL('../screens/ThreadScreen.tsx', import.meta.url),
+  'utf8',
+)
 const styles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
 
 describe('shared composer layout', () => {
-  it('renders the attachment tray above the textarea and outside the toolbar', () => {
-    expect(composerSource).toContain('{attachmentTray}')
-    // The entry row (the text box and, folded, its controls) renders after
-    // the tray; a composer that does not fold has its controls below it.
-    expect(composerSource.indexOf('{attachmentTray}')).toBeLessThan(
-      composerSource.indexOf('className="composer-entry"'),
-    )
-    expect(composerSource.indexOf('className="composer-entry"')).toBeLessThan(
-      composerSource.indexOf('{controls}'),
-    )
+  it('renders the tray, then the text box, then the tool row', () => {
+    const order = [
+      '{attachmentTray}',
+      'className="composer-entry"',
+      'className="composer-controls"',
+    ].map((marker) => composerSource.indexOf(marker))
+    expect(order.every((index) => index > 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
     expect(startSource).toContain('attachmentTray=')
   })
 
-  // Folded, the row is attach, the capsule, the model and the send action:
-  // no arrow and no hidden options row in between.
-  it('folds into one row: attach, capsule, model, then mic or Send', () => {
-    const order = [
-      '{folds ? attachmentControl : null}',
-      'className="composer-input"',
-      '{folds ? modelChip : null}',
-      '{folds ? sendAction : null}',
-    ].map((marker) => composerSource.indexOf(marker))
+  // The tool row is attach, the model chip, then the mic or Send.
+  it('ends the tool row with the shared mic or Send action', () => {
+    const controls = composerSource.slice(
+      composerSource.indexOf('className="composer-controls"'),
+    )
+    const order = ['{attachmentControl}', '{modelChip}', '{sendAction}'].map(
+      (marker) => controls.indexOf(marker),
+    )
     expect(order.every((index) => index > 0)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
     expect(composerSource).toContain('<ComposerSendAction')
   })
 
-  // Herdr keeps its own footer (terminal keys, slash commands) but takes
-  // the same mic or Send action; the terminal keeps its Enter.
-  it('shares the mic or Send action with the Herdr chat composer', () => {
-    expect(herdrSource).toContain('<ComposerSendAction')
-    expect(herdrSource).toContain(
-      "mic={view === 'chat' ? voice?.mic : undefined}",
-    )
+  // A thread, Alma's conversation (a persona thread) and a Herdr chat all
+  // render the one Composer and its full-screen editor; none keeps a box
+  // of its own.
+  it('is the one composer of threads, Alma and Herdr', () => {
+    for (const source of [threadSource, herdrSource]) {
+      expect(source).toContain('<Composer\n')
+      expect(source).toContain('<ComposerEditorOverlay')
+      expect(source).toContain('useComposerEditor(')
+      expect(source).not.toContain('<textarea')
+    }
+    expect(herdrSource).not.toContain('<ComposerSendAction')
   })
 
-  it('has no options arrow or folding options row left', () => {
+  it('has no folded one-row layout or options arrow left', () => {
     for (const source of [composerSource, styles]) {
       expect(source).not.toContain('composer-more')
       expect(source).not.toContain('composer-fold')
+      expect(source).not.toContain('data-folded')
+      expect(source).not.toContain('data-multiline')
     }
+    expect(composerSource).not.toContain('collapsible')
   })
 
-  it('gives a wrapped folded draft the full width above its controls', () => {
+  // The draft grows the box and is never narrowed by the controls.
+  it('lets the text box grow over the full width', () => {
     expect(styles).toMatch(
-      /\.composer\[data-folded\]\[data-multiline\] > \.composer-entry \{[^}]*flex-wrap: wrap;/s,
+      /\.composer textarea \{[^}]*max-height: min\(40dvh, 288px\);[^}]*field-sizing: content;/s,
     )
     expect(styles).toMatch(
-      /\.composer\[data-folded\]\[data-multiline\] \.composer-input \{[^}]*order: -1;[^}]*flex: 1 0 100%;/s,
+      /\.composer-entry > \.composer-input \{[^}]*flex: 1 1 auto;/s,
     )
   })
 
-  it('lets the folded model chip shorten instead of overflowing', () => {
+  // The shell is the field: no default focus border or ring on the box.
+  it('draws no focus border or ring on the text box', () => {
     expect(styles).toMatch(
-      /\.composer\[data-folded\] \.composer-model \{[^}]*flex: 0 1 auto;[^}]*max-width: 40%;/s,
+      /\.composer textarea:focus,\n\.composer textarea:focus-visible \{[^}]*border: 0;[^}]*outline: 0;[^}]*box-shadow: none;/s,
+    )
+  })
+
+  it('lets the model name shorten before the effort and the bolt', () => {
+    expect(styles).toMatch(
+      /\.composer-model \.composer-model-name \{[^}]*flex: 0 1 auto;[^}]*min-width: 0;/s,
+    )
+    expect(styles).toMatch(
+      /\.composer-model \.composer-model-effort \{[^}]*flex: 0 0 auto;/s,
     )
     expect(styles).toMatch(
       /\.composer-chip span \{[^}]*text-overflow: ellipsis;/s,

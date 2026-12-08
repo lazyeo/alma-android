@@ -28,7 +28,10 @@ export const composer: CatalogShape<typeof source> = {
   modelChip: {
     plain: '模型：{model}',
     withEffort: '模型：{model}，推理程度：{effort}',
+    plainFast: '模型：{model}，快速模式已开',
+    withEffortFast: '模型：{model}，推理程度：{effort}，快速模式已开',
   },
+  expandEditor: '展开编辑器',
   uploading: '正在上传…',
   attachments: {
     add: '添加附件',

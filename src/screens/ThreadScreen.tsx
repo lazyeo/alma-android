@@ -44,8 +44,6 @@ import {
   ListPlus,
   Info,
   Link,
-  Maximize2,
-  Minimize2,
   MoreVertical,
   Network,
   Search,
@@ -95,7 +93,6 @@ import {
   useRef,
   useState,
   type ComponentProps,
-  type CSSProperties,
   type ErrorInfo,
   type ReactNode,
 } from 'react'
@@ -284,9 +281,11 @@ import {
   missionTimeline,
   type AgentCrew,
 } from './agentCrew'
-import { useAnimatedOverlay } from '../components/useAnimatedOverlay'
+import {
+  ComposerEditorOverlay,
+  useComposerEditor,
+} from '../components/ComposerEditor'
 import { presenceClass, usePresence } from '../components/usePresence'
-import { shouldFinishOverlayClose } from '../overlayClosing'
 import { closeEditorAfterAcceptedSend } from './composerEditorSend'
 import { openExternalUrl, shareMessageText } from '../nativeBridge'
 import { useT } from '../i18n'
@@ -540,7 +539,6 @@ const RESYNC_INTERVAL_MS = 3000
 
 // Composer glyphs share one size/stroke so the Plus, option chips, Stop and
 // Send read as one control row.
-const COMPOSER_ICON = { size: 16, strokeWidth: 2 } as const
 
 type ProjectMove =
   | { workspaceId: string; status: 'moving' | 'moved' }
@@ -680,14 +678,8 @@ function ThreadView({
   const [threadFileWrites, setThreadFileWrites] = useState<FileWriteEntry[]>()
   const [changedFilesError, setChangedFilesError] = useState(false)
   const [projectMove, setProjectMove] = useState<ProjectMove>()
-  const [editorOpen, setEditorOpen] = useState(false)
-  const editorOverlay = useAnimatedOverlay(editorOpen, () =>
-    setEditorOpen(false),
-  )
   const composerShellRef = useRef<HTMLElement>(null)
-  const [editorOrigin, setEditorOrigin] = useState<DOMRect>()
   const [scrolledUp, setScrolledUp] = useState(false)
-  const [overflowing, setOverflowing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [htmlChooserOpen, setHtmlChooserOpen] = useState(false)
   const [browserOpen, setBrowserOpen] = useState(false)
@@ -705,6 +697,9 @@ function ThreadView({
     filesChanged?: number
   }>()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const editor = useComposerEditor({ shellRef: composerShellRef, textareaRef })
+  const editorOpen = editor.open
+  const editorOverlay = editor.overlay
   const [model, setModel] = useState(initialCachedThread?.model ?? '')
   const [reasoningEffort, setReasoningEffort] = useState<
     'off' | ReasoningEffort
@@ -738,22 +733,6 @@ function ThreadView({
   } = composerReferences
   const [openedRef, setOpenedRef] = useState<OpenedRef>()
   const highlightRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!editorOpen) return
-    const area = textareaRef.current
-    area?.focus()
-    area?.setSelectionRange(area.value.length, area.value.length)
-  }, [editorOpen])
-  const editorWasRendered = useRef(false)
-  useEffect(() => {
-    const wasRendered = editorWasRendered.current
-    editorWasRendered.current = editorOverlay.rendered
-    // Only after a collapse finishes — never on mount (would pop the keyboard).
-    if (editorOpen || editorOverlay.rendered || !wasRendered) return
-    const area = textareaRef.current
-    area?.focus()
-    area?.setSelectionRange(area.value.length, area.value.length)
-  }, [editorOpen, editorOverlay.rendered])
   const [attachments, setAttachments] = useState<ComposerAttachment[]>(
     draft.attachments,
   )
@@ -2178,10 +2157,6 @@ function ThreadView({
     )
     changeComposerText(next.value, next.caret, false)
     placeCaret(next.caret)
-    // Typing updates this in onChange; dictation bypasses it.
-    requestAnimationFrame(() =>
-      setOverflowing((textareaRef.current?.scrollHeight ?? 0) > 130),
-    )
   }
   const voice = useVoiceInput({
     surface: 'alma',
@@ -2487,10 +2462,6 @@ function ThreadView({
       refs,
     )
     setText(next.value)
-    // Typing updates this in onChange; a quote bypasses it.
-    requestAnimationFrame(() =>
-      setOverflowing((textareaRef.current?.scrollHeight ?? 0) > 130),
-    )
     return next.caret
   }
 
@@ -2802,21 +2773,6 @@ function ThreadView({
     void haptic('light')
   }
 
-  function expandEditor() {
-    const origin = composerShellRef.current?.getBoundingClientRect()
-    if (origin) setEditorOrigin(origin)
-    setEditorOpen(true)
-  }
-
-  const editorMotionStyle = editorOrigin
-    ? ({
-        '--editor-origin-left': `${editorOrigin.left}px`,
-        '--editor-origin-top': `${editorOrigin.top}px`,
-        '--editor-origin-scale-x': `${editorOrigin.width / window.innerWidth}`,
-        '--editor-origin-scale-y': `${editorOrigin.height / window.innerHeight}`,
-      } as CSSProperties)
-    : undefined
-
   // One composer instance: inline in the footer, or full screen when
   // expanded, so draft, ref tokens, attachments and actions stay shared.
   const composerView = (
@@ -2836,7 +2792,6 @@ function ThreadView({
         value={text}
         onChange={(value, target, isComposing) => {
           changeComposerText(value, target.selectionStart, isComposing)
-          setOverflowing(target.scrollHeight > 130)
         }}
         onSend={send}
         placeholder={
@@ -2878,7 +2833,6 @@ function ThreadView({
         empty={!text.trim() && !attachments.length}
         generating={generating}
         textareaRef={textareaRef}
-        collapsible
         voice={voice}
         inputBackdrop={
           references.length ? (
@@ -2899,17 +2853,7 @@ function ThreadView({
           ) : null
         }
         expanded={editorOpen}
-        trailing={
-          overflowing && !editorOpen ? (
-            <button
-              className="expand-editor"
-              aria-label={t('thread.editor.expand')}
-              onClick={expandEditor}
-            >
-              <Maximize2 {...COMPOSER_ICON} />
-            </button>
-          ) : null
-        }
+        onExpand={editor.expand}
         textareaProps={{
           enterKeyHint: 'enter',
           onSelect: (event) =>
@@ -3352,38 +3296,9 @@ function ThreadView({
         {todoSheetOpen ? (
           <TodoSheet todos={todos} onClose={() => setTodoSheetOpen(false)} />
         ) : null}
-        {editorOverlay.rendered ? (
-          <div
-            className={`fullscreen-editor${editorOverlay.closing ? ' closing' : ''}`}
-            style={editorMotionStyle}
-            onAnimationEnd={(event) => {
-              if (
-                (event.animationName === 'fullscreen-editor-out' ||
-                  event.animationName === 'fullscreen-editor-reduced-out') &&
-                shouldFinishOverlayClose(
-                  editorOverlay.closing,
-                  event.target,
-                  event.currentTarget,
-                )
-              )
-                editorOverlay.finishClose()
-            }}
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('thread.editor.label')}
-          >
-            <header>
-              <button
-                className="editor-minimize"
-                onClick={editorOverlay.requestClose}
-                aria-label={t('thread.editor.minimize')}
-              >
-                <Minimize2 {...COMPOSER_ICON} />
-              </button>
-            </header>
-            {composerView}
-          </div>
-        ) : null}
+        <ComposerEditorOverlay editor={editor}>
+          {composerView}
+        </ComposerEditorOverlay>
         {renameTitle !== undefined ? (
           <BottomSheet
             title={t('thread.rename.title')}

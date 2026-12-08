@@ -281,16 +281,13 @@ export function AlmaShell({
         </div>
       </div>
       <footer className="composer-shell" aria-hidden="true">
-        {/* The thread's composer at rest, folded (Composer): attach, the
-            capsule, the model and the send action. The thread fetches its
+        {/* The thread's composer at rest (Composer): the text box, then
+            attach, the model and the send action. The thread fetches its
             models after it mounts, so its chip first reads the fallback
-            name; the shell draws that same chip so the row does not move
-            at the hand-off. */}
-        <div className="composer" data-folded="true">
+            name; the shell draws that same chip so nothing moves at the
+            hand-off. */}
+        <div className="composer">
           <div className="composer-entry">
-            <span className="attach">
-              <Plus size={16} strokeWidth={2} />
-            </span>
             <div className="composer-input">
               <textarea
                 rows={1}
@@ -303,10 +300,19 @@ export function AlmaShell({
                 }
               />
             </div>
-            <span className="composer-chip composer-model">
-              <span>{shortModelName(undefined)}</span>
-              <ChevronDown size={14} strokeWidth={2} />
+          </div>
+          <div className="composer-controls">
+            <span className="attach">
+              <Plus size={16} strokeWidth={2} />
             </span>
+            <div className="composer-options">
+              <span className="composer-chip composer-model">
+                <span className="composer-model-name">
+                  {shortModelName(undefined)}
+                </span>
+                <ChevronDown size={14} strokeWidth={2} />
+              </span>
+            </div>
             {speechAvailable() ? (
               <span className="composer-mic">
                 <Mic size={16} strokeWidth={2} />

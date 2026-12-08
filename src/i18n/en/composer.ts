@@ -25,7 +25,10 @@ export const composer = {
   modelChip: {
     plain: 'Model: {model}',
     withEffort: 'Model: {model}, reasoning effort: {effort}',
+    plainFast: 'Model: {model}, fast mode on',
+    withEffortFast: 'Model: {model}, reasoning effort: {effort}, fast mode on',
   },
+  expandEditor: 'Expand editor',
   uploading: 'Uploading…',
   attachments: {
     add: 'Add attachment',

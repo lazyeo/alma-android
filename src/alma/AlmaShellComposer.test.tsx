@@ -23,8 +23,8 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-// The stand-in draws the thread composer at rest: the folded row of
-// attach, the capsule and the send action, with no options arrow.
+// The stand-in draws the thread composer at rest: the text box, then the
+// tool row of attach, the model and the send action.
 describe('AlmaShell composer', () => {
   const renderShell = () =>
     render(
@@ -33,30 +33,30 @@ describe('AlmaShell composer', () => {
       </MemoryRouter>,
     )
 
-  it('draws the folded row: attach, the capsule, the model, then the mic', () => {
+  it('draws the text box, then attach, the model and the mic below it', () => {
     speech.available = true
     renderShell()
-    const composer = document.querySelector('.composer')
-    expect(composer?.getAttribute('data-folded')).toBe('true')
-    const entry = document.querySelector('.composer-entry')!
-    const [attach, input, model, action] = [...entry.children]
-    expect(attach.querySelector('.lucide-plus')).not.toBeNull()
-    expect(input.className).toBe('composer-input')
-    expect(input.querySelector('textarea')?.placeholder).toBe(
+    const composer = document.querySelector('.composer')!
+    const [entry, controls] = [...composer.children]
+    expect(entry.className).toBe('composer-entry')
+    expect(entry.querySelector('textarea')?.placeholder).toBe(
       'Hold to talk, tap to type',
     )
+    expect(controls.className).toBe('composer-controls')
+    const [attach, options, action] = [...controls.children]
+    expect(attach.querySelector('.lucide-plus')).not.toBeNull()
     // The same chip, with the label the thread shows before its models
-    // load, so the row keeps its geometry at the hand-off.
-    expect(model.className).toBe('composer-chip composer-model')
+    // load, so nothing moves at the hand-off.
+    const model = options.querySelector('.composer-model')!
     expect(model.textContent).toBe('Model')
     expect(action.classList.contains('composer-mic')).toBe(true)
-    expect(document.querySelector('.composer-more')).toBeNull()
   })
 
   it('draws a disabled Send where there is no voice input', () => {
     speech.available = false
     renderShell()
-    const action = document.querySelector('.composer-entry')!.lastElementChild
+    const action =
+      document.querySelector('.composer-controls')!.lastElementChild
     expect(action?.classList.contains('send')).toBe(true)
     expect(action?.hasAttribute('disabled')).toBe(true)
   })

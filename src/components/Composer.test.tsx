@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Composer } from './Composer'
@@ -22,7 +22,6 @@ function renderComposer(props: Partial<Props> = {}) {
     onEffortChange: vi.fn(),
     attachmentControl: <button type="button">Attach</button>,
     disabled: true,
-    collapsible: true,
     ...props,
   }
   const view = render(<Composer {...all} />)
@@ -74,19 +73,24 @@ const MODELS = [
 
 afterEach(cleanup)
 
-describe('the folded composer', () => {
-  it('is one row: attach, the capsule, the model and the send action', () => {
+describe('the composer', () => {
+  // The text owns the full width on top; the tools ride one row below it,
+  // so no control ever squeezes the draft.
+  it('puts the text on top and attach, the model and the send action below', () => {
     renderComposer({
       models: MODELS,
       model: 'p1:claude-opus',
       voice: voice(),
     })
-    const row = entry()
+    const row = document.querySelector('.composer > .composer-controls')!
     const chip = screen.getByRole('button', { name: /Claude Opus/ })
-    for (const control of [attach()!, box(), chip, mic()!])
+    expect(entry().contains(box())).toBe(true)
+    expect(follows(entry(), row)).toBe(true)
+    for (const control of [attach()!, chip, mic()!]) {
       expect(row.contains(control)).toBe(true)
-    expect(follows(attach()!, box())).toBe(true)
-    expect(follows(box(), chip)).toBe(true)
+      expect(entry().contains(control)).toBe(false)
+    }
+    expect(follows(attach()!, chip)).toBe(true)
     expect(follows(chip, mic()!)).toBe(true)
   })
 
@@ -112,7 +116,7 @@ describe('the folded composer', () => {
     expect(document.activeElement).not.toBe(box())
   })
 
-  it('names the model and its effort on the chip, showing only the model', () => {
+  it('shows the model and its effort on the chip', () => {
     renderComposer({
       models: MODELS,
       model: 'p1:claude-opus',
@@ -121,7 +125,26 @@ describe('the folded composer', () => {
     const chip = screen.getByRole('button', {
       name: 'Model: Claude Opus, reasoning effort: High',
     })
-    expect(chip.textContent).toBe('Claude Opus')
+    expect(chip.textContent).toBe('Claude OpusHigh')
+  })
+
+  it('marks fast mode on the chip while it is on', () => {
+    renderComposer({
+      models: MODELS,
+      model: 'p1:claude-opus',
+      effort: 'high',
+      fastMode: true,
+      onFastModeChange: vi.fn(),
+    })
+    const chip = screen.getByRole('button', {
+      name: 'Model: Claude Opus, reasoning effort: High, fast mode on',
+    })
+    expect(chip.querySelector('.composer-model-fast')).not.toBeNull()
+  })
+
+  it('has no model chip without models (a Herdr chat)', () => {
+    renderComposer({ models: undefined })
+    expect(screen.queryByRole('button', { name: /Model/ })).toBeNull()
   })
 
   it('shows the mic while there is nothing to send, and Send once there is', () => {
@@ -193,60 +216,29 @@ describe('the folded composer', () => {
     ).toBe('Hold to talk, tap to type')
   })
 
-  // The wrapped layout widens the box it measures; the flag must not flip
-  // back just because the draft now fits the wide box.
-  it('keeps the wrapped layout until the draft fits the one-row capsule', () => {
-    let notify = () => {}
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(callback: () => void) {
-          notify = callback
-        }
-        observe() {}
-        disconnect() {}
-      },
+  // Past a few lines the draft offers the full-screen editor, measured
+  // from the box, so a draft set from outside counts like typing.
+  it('offers the full-screen editor once the draft runs long', () => {
+    let height = 40
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(
+      () => height,
     )
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
-      font: '',
-      measureText: (text: string) => ({ width: text.length * 8 }),
-    } as never)
-    const size = { height: 50, width: 120 }
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(
-      () => size.height,
-    )
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(
-      () => size.width,
-    )
-    const style = {
-      minHeight: '32px',
-      lineHeight: '24px',
-      padding: '4px 6px',
-    }
-    const multiline = () =>
-      document.querySelector('.composer')?.hasAttribute('data-multiline')
     try {
-      // An empty box whose hint wraps stays one row.
-      const view = renderComposer({ value: '', textareaProps: { style } })
-      act(() => notify())
-      expect(multiline()).toBe(false)
-
-      // 24 characters (192px) wrap in the 108px one-row text width.
-      view.rerender({ value: 'Wraps on a narrow phone.' })
-      expect(multiline()).toBe(true)
-
-      // Full width fits it on one line: still wrapped, no flip.
-      Object.assign(size, { height: 32, width: 300 })
-      act(() => notify())
-      expect(multiline()).toBe(true)
-      act(() => notify())
-      expect(multiline()).toBe(true)
-
-      // A draft that fits the one-row capsule goes back to one row.
-      view.rerender({ value: 'Short' })
-      expect(multiline()).toBe(false)
+      const onExpand = vi.fn()
+      const view = renderComposer({ value: 'Short', onExpand })
+      const expand = () =>
+        screen.queryByRole('button', { name: 'Expand editor' })
+      expect(expand()).toBeNull()
+      height = 200
+      view.rerender({ value: 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6' })
+      fireEvent.click(expand()!)
+      expect(onExpand).toHaveBeenCalledTimes(1)
+      // Not inside the editor itself, nor without somewhere to expand to.
+      view.rerender({ expanded: true })
+      expect(expand()).toBeNull()
+      view.rerender({ expanded: false, onExpand: undefined })
+      expect(expand()).toBeNull()
     } finally {
-      vi.unstubAllGlobals()
       vi.restoreAllMocks()
     }
   })
@@ -258,10 +250,9 @@ describe('the folded composer', () => {
   })
 })
 
-describe('the composer that does not fold (a new thread)', () => {
+describe("a new thread's composer", () => {
   it('puts attach, project and model below the text, the send action last', () => {
     renderComposer({
-      collapsible: false,
       models: MODELS,
       model: 'p1:claude-opus',
       projects: [{ id: 'w1', name: 'Alma', path: '/alma' }] as never,

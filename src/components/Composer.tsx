@@ -1,6 +1,14 @@
-import { ArrowUp, Check, ChevronDown, ListPlus } from 'lucide-react'
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ListPlus,
+  Maximize2,
+  Zap,
+} from 'lucide-react'
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -19,26 +27,16 @@ import {
 } from '../screens/modelOptions'
 import { BottomSheet } from './BottomSheet'
 import { ComposerSendAction } from './ComposerSendAction'
-import { nextFoldedMultiline } from './composerMultiline'
 import { useT } from '../i18n'
 import type { VoiceInput } from '../speech/VoiceInput'
 
 const ICON = { size: 16, strokeWidth: 2 } as const
 
-let measureContext: CanvasRenderingContext2D | null | undefined
-/** The draft's width on one line in the text box's font, if measurable. */
-function textWidth(text: string, font: string) {
-  if (measureContext === undefined) {
-    try {
-      measureContext = document.createElement('canvas').getContext('2d')
-    } catch {
-      measureContext = null
-    }
-  }
-  if (!measureContext) return undefined
-  measureContext.font = font
-  return measureContext.measureText(text).width
-}
+/**
+ * A draft taller than this (about five lines) offers the full-screen
+ * editor. The box itself keeps growing past it, up to its max-height.
+ */
+export const EXPAND_EDITOR_AFTER = 130
 
 type ComposerProps = {
   value: string
@@ -49,15 +47,20 @@ type ComposerProps = {
   ): void
   onSend(): void
   placeholder: string
-  model: string
-  models: AlmaModel[]
-  onModelChange(model: string): void
-  effort: 'off' | ReasoningEffort
-  onEffortChange(effort: 'off' | ReasoningEffort): void
+  /**
+   * The model, its effort and fast mode. Without `models` there is no
+   * model chip (a Herdr chat: the agent picks its own model).
+   */
+  model?: string
+  models?: AlmaModel[]
+  onModelChange?(model: string): void
+  effort?: 'off' | ReasoningEffort
+  onEffortChange?(effort: 'off' | ReasoningEffort): void
   fastMode?: boolean
   onFastModeChange?(): void
   attachmentTray?: ReactNode
-  attachmentControl: ReactNode
+  /** The tool row's first control: attach, or a surface's own button. */
+  attachmentControl?: ReactNode
   projectId?: string
   projects?: Workspace[]
   onProjectChange?(projectId: string): void
@@ -69,35 +72,45 @@ type ComposerProps = {
    * default, an empty text box (a composer with attachments says so).
    */
   empty?: boolean
+  /** Send's glyph and name, when it does something else (a terminal's Enter). */
+  sendIcon?: ReactNode
+  sendLabel?: string
   leading?: ReactNode
   /** Full-screen editor mode: the textarea fills the available height. */
   expanded?: boolean
+  /**
+   * Opens the full-screen editor; the composer offers it once the draft
+   * runs past a few lines (see useComposerEditor).
+   */
+  onExpand?(): void
   inputBackdrop?: ReactNode
   trailing?: ReactNode
-  /**
-   * Folds into one row around the text box: attach, the box, the model and
-   * Send (a thread's composer). Off, the controls sit below the text with
-   * the project (a new thread).
-   */
-  collapsible?: boolean
   /** Voice input: the text box's long press, the mic, its hint and view. */
-  voice?: Pick<VoiceInput, 'textHold' | 'mic' | 'hint' | 'view' | 'charging'>
+  voice?: Pick<VoiceInput, 'textHold' | 'view' | 'charging'> &
+    Partial<Pick<VoiceInput, 'mic' | 'hint'>>
   textareaRef?: React.RefObject<HTMLTextAreaElement>
   onTextareaKeyDown?(event: KeyboardEvent<HTMLTextAreaElement>): boolean | void
   textareaProps?: React.TextareaHTMLAttributes<HTMLTextAreaElement>
+  className?: string
 }
 
 type Sheet = 'project' | 'model' | null
 
+/**
+ * The one composer: the text on top, as tall as the draft (it grows, then
+ * scrolls, and offers the full-screen editor), and one tool row below it,
+ * attach first and the mic or Send last. A thread, Alma's conversation,
+ * a new thread and a Herdr chat all use it.
+ */
 export function Composer({
   value,
   onChange,
   onSend,
   placeholder,
-  model,
+  model = '',
   models,
   onModelChange,
-  effort,
+  effort = 'off',
   onEffortChange,
   fastMode = false,
   onFastModeChange,
@@ -110,82 +123,59 @@ export function Composer({
   sending,
   generating,
   empty = !value.trim(),
+  sendIcon,
+  sendLabel,
   leading,
   expanded = false,
+  onExpand,
   inputBackdrop,
   trailing,
-  collapsible = false,
   voice,
   textareaRef: providedTextareaRef,
   onTextareaKeyDown,
   textareaProps,
+  className,
 }: ComposerProps) {
   const t = useT()
   const localTextareaRef = useRef<HTMLTextAreaElement>(null)
   const textareaRef = providedTextareaRef ?? localTextareaRef
   const composing = useRef(false)
   const [sheet, setSheet] = useState<Sheet>(null)
-  const selected = models.find((candidate) => candidate.id === model)
-  const groups = useMemo(() => groupModelsByProvider(models), [models])
+  const selected = models?.find((candidate) => candidate.id === model)
+  const groups = useMemo(() => groupModelsByProvider(models ?? []), [models])
   const project = projects.find((candidate) => candidate.id === projectId)
   const efforts = reasoningEffortsForModel(selected)
+  const offersEffort = supportsReasoningEffort(selected) && efforts.length > 0
   const offersFastMode = supportsFastMode(selected) && Boolean(onFastModeChange)
-  // A collapsible composer rests as one row: attach, the text box, the
-  // model and Send, so a photo or a model switch is one tap away.
-  const folds = collapsible && !expanded
-  const [multiline, setMultiline] = useState(false)
-  const multilineRef = useRef(false)
-  // The text width the one-row capsule offers, kept from the last one-row
-  // measure: the wrapped layout is wider and cannot tell it.
-  const oneRowWidth = useRef<number>()
-  const measureMultiline = useRef<() => void>(() => {})
-  measureMultiline.current = () => {
+  const fastOn = offersFastMode && fastMode
+  // Past a few lines the draft offers the full-screen editor. Measured
+  // from the box itself, so a draft set from outside (a restored draft, a
+  // quote, a reference) counts the same as typing.
+  const [overflowing, setOverflowing] = useState(false)
+  const measure = useRef(() => {})
+  measure.current = () => {
     const textarea = textareaRef.current
-    if (!folds || !textarea) return
-    const style = getComputedStyle(textarea)
-    const oneLineHeight = Math.max(
-      parseFloat(style.minHeight),
-      parseFloat(style.lineHeight) +
-        parseFloat(style.paddingTop) +
-        parseFloat(style.paddingBottom),
+    setOverflowing(
+      Boolean(textarea) && textarea!.scrollHeight > EXPAND_EDITOR_AFTER,
     )
-    if (!multilineRef.current)
-      oneRowWidth.current =
-        textarea.clientWidth -
-        parseFloat(style.paddingLeft) -
-        parseFloat(style.paddingRight)
-    const next = nextFoldedMultiline({
-      multiline: multilineRef.current,
-      draft: textarea.value,
-      wraps: textarea.clientHeight > oneLineHeight + 1,
-      fitsOneRow: () => {
-        const width = textWidth(textarea.value, style.font)
-        if (width === undefined || oneRowWidth.current === undefined)
-          return undefined
-        return width <= oneRowWidth.current
-      },
-    })
-    multilineRef.current = next
-    setMultiline(next)
   }
+  useLayoutEffect(() => measure.current(), [value, expanded])
   useEffect(() => {
     const textarea = textareaRef.current
-    if (!folds || !textarea || typeof ResizeObserver === 'undefined') return
-    // Observe the autosized textarea: a width change can wrap the same draft
-    // without an input event or any change to the toolbar state.
-    const observer = new ResizeObserver(() => measureMultiline.current())
+    if (!textarea || typeof ResizeObserver === 'undefined') return
+    // A width change (rotation, a split pane) can rewrap the same draft.
+    const observer = new ResizeObserver(() => measure.current())
     observer.observe(textarea)
     return () => observer.disconnect()
-  }, [folds, textareaRef])
-  // Deleting text in the wrapped layout may not resize the wide box, so the
-  // draft itself is checked too.
-  useEffect(() => {
-    if (typeof ResizeObserver !== 'undefined') measureMultiline.current()
-  }, [value])
+  }, [textareaRef])
+  const expandable = Boolean(onExpand) && !expanded && overflowing
   const sendButton = (
     <button
       className={`send${generating ? ' queue-send' : ''}`}
-      aria-label={generating ? t('composer.queueFollowUp') : t('composer.send')}
+      aria-label={
+        sendLabel ??
+        (generating ? t('composer.queueFollowUp') : t('composer.send'))
+      }
       disabled={disabled || sending}
       onMouseDown={(event) => {
         // The default press can blur the editor and move the footer as the
@@ -202,10 +192,12 @@ export function Composer({
         textareaRef.current?.blur()
       }}
     >
-      <span className="send-icons" aria-hidden="true">
-        <ArrowUp {...ICON} className="send-icon-send" />
-        <ListPlus {...ICON} className="send-icon-queue" />
-      </span>
+      {sendIcon ?? (
+        <span className="send-icons" aria-hidden="true">
+          <ArrowUp {...ICON} className="send-icon-send" />
+          <ListPlus {...ICON} className="send-icon-queue" />
+        </span>
+      )}
     </button>
   )
   // The full-screen editor is for typing: no mic there.
@@ -217,63 +209,62 @@ export function Composer({
       {sendButton}
     </ComposerSendAction>
   )
-  // The chip shows the model; its name says the effort too, which lives
-  // in the model sheet with fast mode.
-  const modelChip = (
+  const modelName = shortModelName(selected)
+  const chipEffort =
+    offersEffort && effort !== 'off' ? effortLabel(effort) : undefined
+  // The chip carries the model, its effort and fast mode at a glance; all
+  // three change in the model sheet.
+  const modelChip = models ? (
     <button
       className="composer-chip composer-model"
       aria-haspopup="dialog"
       aria-label={
-        supportsReasoningEffort(selected)
-          ? t('composer.modelChip.withEffort', {
-              model: shortModelName(selected),
-              effort: effortLabel(effort),
-            })
-          : t('composer.modelChip.plain', { model: shortModelName(selected) })
+        chipEffort
+          ? t(
+              fastOn
+                ? 'composer.modelChip.withEffortFast'
+                : 'composer.modelChip.withEffort',
+              { model: modelName, effort: chipEffort },
+            )
+          : t(
+              fastOn
+                ? 'composer.modelChip.plainFast'
+                : 'composer.modelChip.plain',
+              { model: modelName },
+            )
       }
       onClick={() => {
         void haptic('selection')
         setSheet('model')
       }}
     >
-      <span>{shortModelName(selected)}</span>
+      {fastOn ? (
+        <Zap
+          size={13}
+          strokeWidth={2}
+          className="composer-model-fast"
+          aria-hidden="true"
+        />
+      ) : null}
+      <span className="composer-model-name">{modelName}</span>
+      {chipEffort ? (
+        <span className="composer-model-effort">{chipEffort}</span>
+      ) : null}
       <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
     </button>
-  )
-  // Folded, everything rides in the entry row; otherwise the controls sit
-  // below the text, with the project a new thread starts in.
-  const controls = folds ? null : (
-    <div className="composer-controls">
-      {attachmentControl}
-      <div className="composer-options">
-        {onProjectChange ? (
-          <button
-            className="composer-chip"
-            aria-haspopup="dialog"
-            onClick={() => setSheet('project')}
-          >
-            <span>{project?.name || t('composer.noProject')}</span>
-            <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
-          </button>
-        ) : null}
-        {modelChip}
-      </div>
-      <span className="composer-spacer" />
-      {sendAction}
-    </div>
-  )
+  ) : null
   return (
     <>
       <div
-        className={`composer${expanded ? ' expanded' : ''}`}
-        data-folded={folds || undefined}
-        data-multiline={folds && multiline ? true : undefined}
+        className={`composer${expanded ? ' expanded' : ''}${className ? ` ${className}` : ''}`}
       >
         {leading}
         {attachmentTray}
-        <div className="composer-entry">
-          {folds ? attachmentControl : null}
-          {/* The capsule: what a long press turns into the hold. */}
+        <div
+          className="composer-entry"
+          data-expandable={expandable || undefined}
+        >
+          {/* What a long press on the empty box turns into the hold. */}
           <div
             className="composer-input"
             data-hold-area
@@ -319,11 +310,35 @@ export function Composer({
               }}
             />
           </div>
-          {folds ? modelChip : null}
-          {folds ? sendAction : null}
+          {expandable ? (
+            <button
+              type="button"
+              className="expand-editor"
+              aria-label={t('composer.expandEditor')}
+              onClick={onExpand}
+            >
+              <Maximize2 {...ICON} aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
         {trailing}
-        {controls}
+        <div className="composer-controls">
+          {attachmentControl}
+          <div className="composer-options">
+            {onProjectChange ? (
+              <button
+                className="composer-chip"
+                aria-haspopup="dialog"
+                onClick={() => setSheet('project')}
+              >
+                <span>{project?.name || t('composer.noProject')}</span>
+                <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+              </button>
+            ) : null}
+            {modelChip}
+          </div>
+          {sendAction}
+        </div>
         {voice?.view}
       </div>
       {sheet === 'project' ? (
@@ -362,7 +377,7 @@ export function Composer({
           onClose={() => setSheet(null)}
         >
           {/* Effort and fast mode first: the model list can be long. */}
-          {efforts.length ? (
+          {offersEffort ? (
             <div className="sheet-group">
               <h3>{t('composer.effort.title')}</h3>
               <div className="sheet-list">
@@ -373,7 +388,7 @@ export function Composer({
                     selected={candidate === effort}
                     onClick={() => {
                       void haptic('selection')
-                      onEffortChange(candidate)
+                      onEffortChange?.(candidate)
                       setSheet(null)
                     }}
                   />
@@ -415,7 +430,7 @@ export function Composer({
                     selected={candidate.id === model}
                     onClick={() => {
                       void haptic('selection')
-                      onModelChange(candidate.id)
+                      onModelChange?.(candidate.id)
                       setSheet(null)
                     }}
                   />

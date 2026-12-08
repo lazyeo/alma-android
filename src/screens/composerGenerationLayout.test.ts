@@ -5,6 +5,7 @@ const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), 'utf8')
 const thread = read('./ThreadScreen.tsx')
 const composer = read('../components/Composer.tsx')
+const editor = read('../components/ComposerEditor.tsx')
 const composerGoal = read('../components/ComposerGoal.tsx')
 const goalHook = read('./useComposerGoal.ts')
 const styles = read('../styles.css')
@@ -55,10 +56,13 @@ describe('tool and reasoning press areas', () => {
 
 describe('expanded composer', () => {
   it('reuses the shared Composer instead of a plain textarea', () => {
-    const dialog = thread.slice(thread.indexOf('className={`fullscreen-editor'))
-    const end = dialog.indexOf('</div>\n        ) : null}')
-    const body = dialog.slice(0, end)
-    expect(body).toContain('{composerView}')
+    expect(thread).toContain(
+      '<ComposerEditorOverlay editor={editor}>\n          {composerView}',
+    )
+    const body = editor.slice(
+      editor.indexOf('export function ComposerEditorOverlay'),
+    )
+    expect(body).toContain('{children}')
     expect(body).not.toContain('<textarea')
     expect(body).not.toContain('<h2>')
     expect(body).toContain("aria-label={t('thread.editor.minimize')}")
@@ -102,9 +106,7 @@ describe('icon buttons', () => {
   })
 
   it('keeps composer glyphs at 16px with stroke 2', () => {
-    expect(thread).toContain(
-      'const COMPOSER_ICON = { size: 16, strokeWidth: 2 } as const',
-    )
+    expect(editor).toContain('<Minimize2 size={16} strokeWidth={2} />')
     expect(composer).toContain(
       'const ICON = { size: 16, strokeWidth: 2 } as const',
     )
