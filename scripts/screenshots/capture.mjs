@@ -917,74 +917,65 @@ async function assertHitArea(page, selector) {
   })
 }
 
-async function assertComposerRadius(page, { attachments, multiline }) {
+// The composer is one field: the shell keeps the panel radius, the controls
+// inside it are concentric with it (the shell radius less the inset), and
+// the text box takes the full width above the tool row however it wraps.
+async function assertComposerRadius(page, { attachments }) {
   const geometry = await page
     .locator('.thread-detail > .composer-shell')
-    .evaluate(
-      async (shell, expected) => {
-        const composer = shell.querySelector('.composer')
-        const editor = composer.querySelector('textarea')
-        const measure = () => {
-          const outerStyle = getComputedStyle(shell)
-          return {
-            folded: composer.dataset.folded === 'true',
-            attachments: Boolean(composer.querySelector('.attachment-tray')),
-            // The wrapped layout widens the text box back to one line, so
-            // the layout flag, not the box height, says it wrapped.
-            multiline: composer.dataset.multiline === 'true',
-            editorHeight: editor.clientHeight,
-            editorWidth: editor.clientWidth,
-            shellHeight: shell.getBoundingClientRect().height,
-            radius: outerStyle.borderTopLeftRadius,
-            capsuleRadius: outerStyle.getPropertyValue('--radius-full').trim(),
-            panelRadius: outerStyle.getPropertyValue('--radius-lg').trim(),
-          }
-        }
-        // Resizing and the React update triggered by ResizeObserver may land on
-        // different frames. Wait for both, retaining the final sample on failure.
-        const deadline = performance.now() + 1000
-        let result = measure()
-        while (
-          performance.now() < deadline &&
-          (!result.folded ||
-            result.attachments !== expected.attachments ||
-            result.multiline !== expected.multiline ||
-            result.radius !==
-              (expected.attachments || expected.multiline
-                ? result.panelRadius
-                : result.capsuleRadius))
-        ) {
-          await new Promise((resolve) => requestAnimationFrame(resolve))
-          result = measure()
-        }
-        return result
-      },
-      { attachments, multiline },
-    )
-  console.log('composer radius geometry', JSON.stringify(geometry))
-  if (
-    !geometry.folded ||
-    geometry.attachments !== attachments ||
-    geometry.multiline !== multiline
-  )
+    .evaluate((shell) => {
+      const composer = shell.querySelector('.composer')
+      const editor = composer.querySelector('textarea')
+      const entry = composer.querySelector('.composer-entry')
+      const controls = composer.querySelector(':scope > .composer-controls')
+      const control = controls?.querySelector('.send, .composer-mic')
+      const outerStyle = getComputedStyle(shell)
+      const composerStyle = getComputedStyle(composer)
+      return {
+        attachments: Boolean(composer.querySelector('.attachment-tray')),
+        radius: outerStyle.borderTopLeftRadius,
+        panelRadius: outerStyle.getPropertyValue('--radius-lg').trim(),
+        innerRadius: control
+          ? getComputedStyle(control).borderTopLeftRadius
+          : '',
+        expectedInner: `${Math.max(
+          parseFloat(outerStyle.getPropertyValue('--radius-lg')) -
+            parseFloat(composerStyle.paddingLeft),
+          4,
+        )}px`,
+        controlsBelow: Boolean(
+          controls &&
+          controls.getBoundingClientRect().top >=
+            entry.getBoundingClientRect().bottom - 0.5,
+        ),
+        editorWidth: editor.getBoundingClientRect().width,
+        entryWidth: entry.getBoundingClientRect().width,
+      }
+    })
+  console.log('composer field geometry', JSON.stringify(geometry))
+  if (geometry.attachments !== attachments)
     throw new Error('composer fixture did not reach the requested layout')
-  const expected =
-    attachments || multiline ? geometry.panelRadius : geometry.capsuleRadius
-  if (geometry.radius !== expected)
+  if (geometry.radius !== geometry.panelRadius)
     throw new Error(
-      `composer radius should be ${expected}, got ${geometry.radius}`,
+      `composer radius should be ${geometry.panelRadius}, got ${geometry.radius}`,
+    )
+  if (geometry.innerRadius !== geometry.expectedInner)
+    throw new Error(
+      `composer controls should be concentric (${geometry.expectedInner}), got ${geometry.innerRadius}`,
+    )
+  if (!geometry.controlsBelow)
+    throw new Error('composer tool row should sit below the text box')
+  if (geometry.editorWidth < geometry.entryWidth - 40)
+    throw new Error(
+      `composer text box is squeezed: ${JSON.stringify(geometry)}`,
     )
 }
 
 async function narrowComposerDraft(page) {
   const editor = page.locator('.composer textarea')
-  // No hard newline; change only the available width. Short enough to fit
-  // beside attach, the model chip and Send at 500px, not at 320px.
+  // No hard newline; change only the available width.
   await editor.fill('Wraps on a narrow phone.')
-  await assertComposerRadius(page, {
-    attachments: false,
-    multiline: false,
-  })
+  await assertComposerRadius(page, { attachments: false })
   await page.setViewportSize({ width: 320, height: 800 })
 }
 
@@ -2170,7 +2161,7 @@ const shots = [
     viewport: PHONE,
     route: `${DESKTOP}/t-files`,
     colorScheme: 'light',
-    ready: '.composer[data-folded] .attach',
+    ready: '.composer .attach',
     async act(page) {
       await page
         .locator('input[type="file"][multiple]:not([accept])')
@@ -2180,17 +2171,11 @@ const shots = [
           buffer: Buffer.from('Composer attachment radius fixture'),
         })
       await page.locator('.attachment-chip').waitFor()
-      await assertComposerRadius(page, {
-        attachments: true,
-        multiline: false,
-      })
+      await assertComposerRadius(page, { attachments: true })
     },
     async afterCapture(page) {
       await page.locator('.attachment-remove').click()
-      await assertComposerRadius(page, {
-        attachments: false,
-        multiline: false,
-      })
+      await assertComposerRadius(page, { attachments: false })
     },
   },
   {
@@ -2198,13 +2183,10 @@ const shots = [
     viewport: { width: 500, height: 800 },
     route: `${DESKTOP}/t-files`,
     colorScheme: 'light',
-    ready: '.composer[data-folded] .attach',
+    ready: '.composer .attach',
     async act(page) {
       await narrowComposerDraft(page)
-      await assertComposerRadius(page, {
-        attachments: false,
-        multiline: true,
-      })
+      await assertComposerRadius(page, { attachments: false })
     },
   },
   {
@@ -2212,18 +2194,12 @@ const shots = [
     viewport: { width: 500, height: 800 },
     route: `${DESKTOP}/t-files`,
     colorScheme: 'light',
-    ready: '.composer[data-folded] .attach',
+    ready: '.composer .attach',
     async act(page) {
       await narrowComposerDraft(page)
-      await assertComposerRadius(page, {
-        attachments: false,
-        multiline: true,
-      })
+      await assertComposerRadius(page, { attachments: false })
       await page.locator('.composer textarea').fill('Hi')
-      await assertComposerRadius(page, {
-        attachments: false,
-        multiline: false,
-      })
+      await assertComposerRadius(page, { attachments: false })
     },
   },
   {
@@ -2880,9 +2856,9 @@ const shots = [
       })
       await page.locator('.latest-jump.above-activity').waitFor()
       await assertHitArea(page, '.activity-bar-stop')
-      // The folded row fits: the model chip shortens instead.
+      // The tool row fits: the model chip shortens instead.
       const fit = await page
-        .locator('.composer[data-folded] > .composer-entry')
+        .locator('.composer > .composer-controls')
         .evaluate((node) => ({
           scrollWidth: node.scrollWidth,
           clientWidth: node.clientWidth,
@@ -6404,7 +6380,7 @@ const herdrShots = [
           await editor.fill('Send from Herdr')
           await assertHitArea(page, '.agent-working-stop')
           await assertHitArea(page, '.agent-composer .attach')
-          await touchSendWithFocus(page, '.agent-composer', '.agent-send')
+          await touchSendWithFocus(page, '.agent-composer', '.send')
           await page.waitForFunction(
             () =>
               document.querySelector('.agent-composer textarea')?.value === '',
@@ -7429,7 +7405,88 @@ async function assertShareGeometry(page) {
     )
 }
 
+// The shared composer on each surface that uses it (a thread, Alma's main
+// conversation and a Herdr chat): at rest, with a short line, with a long
+// multi-line draft and in the full-screen editor, in one light and one dark
+// theme. `npm run screenshots -- <out> composer-surface`.
+const COMPOSER_SHORT = '今晚把截图发我看看'
+const COMPOSER_LONG = [
+  '帮我整理一下今天的改动：',
+  '1. 输入框恢复默认展开的多行编辑区，长内容可以直接写。',
+  '2. 保留 + 直出附件、空时麦克风、有字时发送。',
+  '3. 模型芯片里带推理强度和 Fast，但不挤压编辑区。',
+  '4. 线程、Alma 主对话、Herdr 三处共用同一个 composer。',
+  '写完之后先截图给我看，确认了再合并。',
+].join('\n')
+const composerSurfaces = [
+  { name: 'thread', route: `${DESKTOP}/t-files`, ready: '.composer textarea' },
+  {
+    name: 'alma',
+    route: '/d/fixture-desktop/alma',
+    fixture: 'alma',
+    ready: '.thread-detail .composer textarea',
+  },
+  {
+    name: 'herdr',
+    route: '/d/fixture-desktop/agents/w1%3Ap1',
+    ready: '.agent-chat .message',
+  },
+]
+const composerSurfaceStates = ['rest', 'short', 'long', 'fullscreen']
+const composerSurfaceShots = composerSurfaces.flatMap((surface) =>
+  ['light', 'dark'].flatMap((mode) =>
+    composerSurfaceStates.map((state) => ({
+      file: `composer-surface-${surface.name}-${state}-${mode}.png`,
+      fakeAndroid: true,
+      viewport: PHONE,
+      deviceScaleFactor: 2,
+      route: surface.route,
+      fixture: surface.fixture,
+      language: 'zh',
+      colorScheme: mode,
+      safeInsets: true,
+      ready: surface.ready,
+      async act(page) {
+        // Alma's fixture moves the URL once it opens, so the theme is set
+        // and the fixture opened again rather than reloaded.
+        await page.evaluate((mode) => {
+          localStorage.setItem(
+            'alma-mobile.theme.v1',
+            JSON.stringify({ mode, dark: 'palenight', light: 'one_light' }),
+          )
+        }, mode)
+        await page.goto(
+          fixtureUrl(surface.route, surface.fixture, undefined, 'zh'),
+        )
+        // The theme reload drops the simulated insets; put them back.
+        await page.waitForFunction(() => Boolean(window.__almaSetNativeInsets))
+        await page.evaluate(
+          (insets) =>
+            window.__almaSetNativeInsets?.(insets, {
+              top: 0,
+              right: 0,
+              bottom: 0,
+              left: 0,
+            }),
+          simulatedNativeInsets,
+        )
+        await page.locator(surface.ready).first().waitFor()
+        const box = page.locator('.composer textarea:visible').last()
+        await box.waitFor()
+        if (state === 'rest') return
+        await box.fill(state === 'short' ? COMPOSER_SHORT : COMPOSER_LONG)
+        await box.focus()
+        if (state !== 'fullscreen') return
+        await page.getByRole('button', { name: '展开编辑器' }).click()
+        await page.getByRole('dialog').last().waitFor()
+        await page.waitForTimeout(400)
+      },
+    })),
+  ),
+)
+
 const allShots = [
+  ...composerSurfaceShots,
   ...updateShots,
   ...composerAnnotationShots,
   ...imageAnnotatorShots,
@@ -7619,9 +7676,23 @@ try {
       hasTouch: shot.hasTouch ?? false,
       isMobile: shot.hasTouch ?? false,
     })
+    // fakeAndroid: Capacitor reports Android (an inert bridge), so voice
+    // input shows as on a phone: the mic and the hold hint. Its plugins
+    // are absent; those rejections are expected.
+    if (shot.fakeAndroid)
+      await context.addInitScript(() => {
+        window.androidBridge = { postMessage() {} }
+      })
     const page = await context.newPage()
     const errors = []
-    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('pageerror', (error) => {
+      if (
+        shot.fakeAndroid &&
+        /plugin is not implemented on android/.test(error.message)
+      )
+        return
+      errors.push(error.message)
+    })
     try {
       await page.goto(
         fixtureUrl(shot.route, shot.fixture, shot.query, shot.language),
