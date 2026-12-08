@@ -92,9 +92,9 @@ describe('shared composer layout', () => {
   // One line is a pill; a taller draft keeps the corner, so it stays one
   // capsule, and send sits concentric inside it.
   it('keeps one capsule radius however tall the draft', () => {
-    expect(styles).toMatch(/--composer-capsule-radius: 22px;/)
+    expect(styles).toMatch(/--radius-capsule: 22px;/)
     expect(styles).toMatch(
-      /\.composer \.composer-entry \{[^}]*border-radius: var\(--composer-capsule-radius\);/s,
+      /\.composer \.composer-entry \{[^}]*border-radius: var\(--radius-capsule\);/s,
     )
     expect(styles).toMatch(
       /\.composer \.composer-entry-line > \.send,\n\.composer \.composer-entry-line > \.composer-mic \{[^}]*border-radius: var\(--radius-full\);/s,

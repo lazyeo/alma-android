@@ -14,6 +14,9 @@
   --radius-md: 10px;
   --radius-lg: 16px;
   --radius-full: 999px;
+  /* The composer capsule: half its one-line height (44px), so one line is
+     a pill and a taller draft keeps the same rounded ends. */
+  --radius-capsule: 22px;
   --radius-inner-composer: max(
     calc(var(--radius-lg) - var(--composer-pad-x)),
     4px
@@ -12254,7 +12257,6 @@ textarea[data-hold-to-talk]:placeholder-shown {
    taller draft keeps the same corner radius, so it stays one capsule. */
 :root {
   --composer-capsule: 44px;
-  --composer-capsule-radius: 22px;
   --composer-capsule-inset: 4px;
 }
 .composer-shell,
@@ -12383,7 +12385,7 @@ textarea[data-hold-to-talk]:placeholder-shown {
   padding: var(--composer-capsule-inset);
   padding-inline-start: 14px;
   border: var(--border-hairline) solid var(--gray-7);
-  border-radius: var(--composer-capsule-radius);
+  border-radius: var(--radius-capsule);
   background: var(--card);
   transition:
     border-color var(--dur-fast) var(--ease-out),

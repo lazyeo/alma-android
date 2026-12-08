@@ -177,6 +177,7 @@ describe('stylesheet token enforcement', () => {
       'radius-md': '10px',
       'radius-lg': '16px',
       'radius-full': '999px',
+      'radius-capsule': '22px',
       'border-hairline': '0.5px',
       'leading-relaxed': '1.65',
       'dur-press': '100ms',
@@ -433,7 +434,7 @@ describe('stylesheet token enforcement', () => {
     expect(
       declarations('border-radius').filter(
         (value) =>
-          !/^(0|50%|inherit|var\(--radius-(sm|md|lg|full|inner-composer)\))$/.test(
+          !/^(0|50%|inherit|var\(--radius-(sm|md|lg|full|capsule|inner-composer)\))$/.test(
             value,
           ) &&
           !/^max\(calc\(var\(--radius-(sm|md|lg)\) - \d+px\), 4px\)$/.test(

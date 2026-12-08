@@ -942,9 +942,7 @@ async function assertComposerRadius(page, { attachments }) {
         attachments: Boolean(entry.querySelector('.attachment-tray')),
         shellBorder: getComputedStyle(shell).borderTopWidth,
         radius: entryStyle.borderTopLeftRadius,
-        capsuleRadius: rootStyle
-          .getPropertyValue('--composer-capsule-radius')
-          .trim(),
+        capsuleRadius: rootStyle.getPropertyValue('--radius-capsule').trim(),
         actionRound:
           action &&
           parseFloat(getComputedStyle(action).borderTopLeftRadius) >=
