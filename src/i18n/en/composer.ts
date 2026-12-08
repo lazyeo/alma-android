@@ -7,6 +7,7 @@ export const composer = {
   project: 'Project',
   model: 'Model',
   effort: {
+    current: 'Reasoning effort: {effort}',
     title: 'Reasoning effort',
     levels: {
       off: 'Off',
@@ -25,7 +26,6 @@ export const composer = {
   dictate: 'Dictate',
   modelChip: {
     plain: 'Model: {model}',
-    withEffort: 'Model: {model}, reasoning effort: {effort}',
   },
   expandEditor: 'Expand editor',
   uploading: 'Uploading…',

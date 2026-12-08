@@ -74,22 +74,27 @@ const MODELS = [
 afterEach(cleanup)
 
 describe('the composer', () => {
-  // The capsule holds only the text and the send action; attach floats
-  // beside it and the model chip above it, so nothing squeezes the draft.
-  it('floats the chips above and attach beside a capsule of text and send', () => {
+  // The capsule holds only the text and the send action; attach, the model
+  // and its effort ride one chip row above it, so nothing sits beside it.
+  it('puts attach, the model and its effort above a capsule of text and send', () => {
     renderComposer({
       models: MODELS,
       model: 'p1:claude-opus',
+      effort: 'high',
       voice: voice(),
     })
     const chips = document.querySelector('.composer > .composer-controls')!
     const row = document.querySelector('.composer > .composer-row')!
     const chip = screen.getByRole('button', { name: /Claude Opus/ })
-    expect(chips.contains(chip)).toBe(true)
+    const effortChip = screen.getByRole('button', {
+      name: 'Reasoning effort: High',
+    })
+    for (const control of [attach()!, chip, effortChip])
+      expect(chips.contains(control)).toBe(true)
+    expect(follows(attach()!, chip)).toBe(true)
+    expect(follows(chip, effortChip)).toBe(true)
     expect(follows(chips, row)).toBe(true)
-    expect(row.contains(attach()!)).toBe(true)
-    expect(entry().contains(attach()!)).toBe(false)
-    expect(follows(attach()!, entry())).toBe(true)
+    expect(row.children).toHaveLength(1)
     for (const control of [box(), mic()!])
       expect(entry().contains(control)).toBe(true)
     expect(entry().hasAttribute('data-hold-area')).toBe(true)
@@ -117,16 +122,25 @@ describe('the composer', () => {
     expect(document.activeElement).not.toBe(box())
   })
 
-  it('shows the model and its effort on the chip', () => {
+  it('shows only the model on its chip; effort is a chip of its own', () => {
     renderComposer({
       models: MODELS,
       model: 'p1:claude-opus',
       effort: 'high',
     })
-    const chip = screen.getByRole('button', {
-      name: 'Model: Claude Opus, reasoning effort: High',
-    })
-    expect(chip.textContent).toBe('Claude OpusHigh')
+    const chip = screen.getByRole('button', { name: 'Model: Claude Opus' })
+    expect(chip.textContent).toBe('Claude Opus')
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Reasoning effort: High' }),
+    )
+    expect(screen.getByRole('dialog').textContent).toContain('Reasoning effort')
+  })
+
+  it('offers no effort chip for a model without reasoning', () => {
+    renderComposer({ models: MODELS, model: 'p1:claude-haiku' })
+    expect(
+      screen.queryByRole('button', { name: /Reasoning effort/ }),
+    ).toBeNull()
   })
 
   // Fast mode is a chip of its own, one tap from the composer.
@@ -262,7 +276,7 @@ describe('the composer', () => {
 })
 
 describe("a new thread's composer", () => {
-  it('floats the project before the model, attach beside the capsule', () => {
+  it('puts attach, then the project, then the model in the chip row', () => {
     renderComposer({
       models: MODELS,
       model: 'p1:claude-opus',
@@ -277,6 +291,7 @@ describe("a new thread's composer", () => {
     for (const control of [project, chip])
       expect(chips.contains(control)).toBe(true)
     expect(follows(project, chip)).toBe(true)
+    expect(follows(attach()!, project)).toBe(true)
     expect(follows(attach()!, mic()!)).toBe(true)
   })
 })
@@ -305,13 +320,26 @@ describe('the model sheet', () => {
     expect(onModelChange).toHaveBeenCalledWith('p1:claude-haiku')
   })
 
-  it('holds the reasoning effort, with no separate effort chip', () => {
-    const { onEffortChange } = openSheet()
-    const dialog = screen.getByRole('dialog')
-    expect(dialog.textContent).toContain('Reasoning effort')
+  it('leaves the reasoning effort to its own chip', () => {
+    openSheet()
+    expect(screen.getByRole('dialog').textContent).not.toContain(
+      'Reasoning effort',
+    )
+  })
+
+  it('changes the reasoning effort from its chip', () => {
+    const onEffortChange = vi.fn()
+    renderComposer({
+      models: MODELS,
+      model: 'p1:claude-opus',
+      effort: 'low',
+      onEffortChange,
+    })
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Reasoning effort: Low' }),
+    )
     fireEvent.click(screen.getByRole('button', { name: 'High' }))
     expect(onEffortChange).toHaveBeenCalledWith('high')
-    expect(document.querySelector('.composer .lucide-brain')).toBeNull()
   })
 
   it('leaves fast mode to its chip', () => {

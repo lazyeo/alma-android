@@ -1,5 +1,6 @@
 import {
   ArrowUp,
+  Brain,
   Check,
   ChevronDown,
   ListPlus,
@@ -94,7 +95,7 @@ type ComposerProps = {
   className?: string
 }
 
-type Sheet = 'project' | 'model' | null
+type Sheet = 'project' | 'model' | 'effort' | null
 
 /**
  * The one composer: a capsule holding the text and the mic or Send, as
@@ -210,32 +211,34 @@ export function Composer({
     </ComposerSendAction>
   )
   const modelName = shortModelName(selected)
-  const chipEffort =
-    offersEffort && effort !== 'off' ? effortLabel(effort) : undefined
-  // The chip carries the model and its effort at a glance; both change in
-  // the model sheet. Fast mode is a chip of its own, one tap.
+  // The model and its reasoning effort are two chips: switching one never
+  // means going through the other.
   const modelChip = models ? (
     <button
       className="composer-chip composer-model"
       aria-haspopup="dialog"
-      aria-label={
-        chipEffort
-          ? t('composer.modelChip.withEffort', {
-              model: modelName,
-              effort: chipEffort,
-            })
-          : t('composer.modelChip.plain', { model: modelName })
-      }
+      aria-label={t('composer.modelChip.plain', { model: modelName })}
       onClick={() => {
         void haptic('selection')
         setSheet('model')
       }}
     >
       <span className="composer-model-name">{modelName}</span>
-      {chipEffort ? (
-        <span className="composer-model-effort">{chipEffort}</span>
-      ) : null}
       <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+    </button>
+  ) : null
+  const effortChip = offersEffort ? (
+    <button
+      className="composer-chip composer-effort"
+      aria-haspopup="dialog"
+      aria-label={t('composer.effort.current', { effort: effortLabel(effort) })}
+      onClick={() => {
+        void haptic('selection')
+        setSheet('effort')
+      }}
+    >
+      <Brain size={14} strokeWidth={2} aria-hidden="true" />
+      <span>{effortLabel(effort)}</span>
     </button>
   ) : null
   const fastToggle = offersFastMode ? (
@@ -263,11 +266,20 @@ export function Composer({
       <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
     </button>
   ) : null
+  // One row above the capsule: attach first (or a Herdr terminal's key row
+  // toggle), then the project, the model, its effort and fast mode. The
+  // capsule below stays only text, so it grows without anything beside it.
   const chips =
-    projectChip || modelChip || fastToggle ? (
+    attachmentControl ||
+    projectChip ||
+    modelChip ||
+    effortChip ||
+    fastToggle ? (
       <div className="composer-controls">
+        {attachmentControl}
         {projectChip}
         {modelChip}
+        {effortChip}
         {fastToggle}
       </div>
     ) : null
@@ -280,7 +292,6 @@ export function Composer({
         {/* The options float above the field as chips of their own. */}
         {chips}
         <div className="composer-row">
-          {attachmentControl}
           {/* The capsule: the text and the mic or Send. A long press on the
               empty box charges it into the hold. */}
           <div
@@ -384,26 +395,6 @@ export function Composer({
           className="model-sheet"
           onClose={() => setSheet(null)}
         >
-          {/* Effort first: the model list can be long. */}
-          {offersEffort ? (
-            <div className="sheet-group">
-              <h3>{t('composer.effort.title')}</h3>
-              <div className="sheet-list">
-                {efforts.map((candidate) => (
-                  <OptionRow
-                    key={candidate}
-                    label={effortLabel(candidate)}
-                    selected={candidate === effort}
-                    onClick={() => {
-                      void haptic('selection')
-                      onEffortChange?.(candidate)
-                      setSheet(null)
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-          ) : null}
           {groups.map((group) => (
             <div className="sheet-group" key={group.provider}>
               <h3>{group.provider}</h3>
@@ -424,6 +415,27 @@ export function Composer({
               </div>
             </div>
           ))}
+        </BottomSheet>
+      ) : null}
+      {sheet === 'effort' ? (
+        <BottomSheet
+          title={t('composer.effort.title')}
+          onClose={() => setSheet(null)}
+        >
+          <div className="sheet-list">
+            {efforts.map((candidate) => (
+              <OptionRow
+                key={candidate}
+                label={effortLabel(candidate)}
+                selected={candidate === effort}
+                onClick={() => {
+                  void haptic('selection')
+                  onEffortChange?.(candidate)
+                  setSheet(null)
+                }}
+              />
+            ))}
+          </div>
         </BottomSheet>
       ) : null}
     </>

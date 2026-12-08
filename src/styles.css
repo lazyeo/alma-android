@@ -12306,7 +12306,9 @@ textarea[data-hold-to-talk]:placeholder-shown {
 .composer > .composer-controls > .composer-chip::before {
   content: '';
   position: absolute;
-  inset: -7px -3px;
+  /* Taller only: chips are wide enough, and side slop would cover their
+     neighbours' targets. */
+  inset: -7px 0;
 }
 .composer > .composer-controls > .composer-fast {
   flex: 0 0 auto;
@@ -12324,16 +12326,17 @@ textarea[data-hold-to-talk]:placeholder-shown {
   gap: 6px;
   min-width: 0;
 }
-/* Attach (or a Herdr terminal's key row toggle) floats beside the capsule
-   as a round button of the capsule's height. */
-.composer .composer-row > .attach,
-.composer .composer-row > .agent-keys-visibility {
+/* Attach (or a Herdr terminal's key row toggle) leads the chip row: a
+   round chip of the same height, so the capsule below has nothing beside
+   it and grows as one clean shape. */
+.composer > .composer-controls > .attach,
+.composer > .composer-controls > .agent-keys-visibility {
   position: relative;
-  flex: 0 0 var(--composer-capsule);
-  width: var(--composer-capsule);
-  height: var(--composer-capsule);
-  min-width: var(--composer-capsule);
-  min-height: var(--composer-capsule);
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -12342,13 +12345,33 @@ textarea[data-hold-to-talk]:placeholder-shown {
   background: var(--card);
   color: var(--foreground);
 }
-.composer .composer-row > .attach::before,
-.composer .composer-row > .agent-keys-visibility::before {
-  inset: -3px;
+.composer > .composer-controls > .attach::before,
+.composer > .composer-controls > .agent-keys-visibility::before {
+  /* At least a 40px target around the 30px chip (measured inside its
+     hairline border). */
+  inset: -6px;
 }
-.composer .composer-row > .attach:active,
-.composer .composer-row > .agent-keys-visibility:active {
+/* Its target wins where a neighbour's slop overlaps it. */
+.composer > .composer-controls > .attach,
+.composer > .composer-controls > .agent-keys-visibility {
+  z-index: 1;
+}
+/* On a crowded row (a new thread: project, model, effort, fast) the names
+   ellipsize first; effort and fast keep their width. */
+.composer
+  > .composer-controls
+  > .composer-chip:not(.composer-effort):not(.composer-fast) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.composer > .composer-controls > .attach:active,
+.composer > .composer-controls > .agent-keys-visibility:active {
   background: var(--muted);
+}
+.composer > .composer-controls > .composer-effort {
+  flex: 0 0 auto;
+  gap: 4px;
+  padding-inline: 10px 12px;
 }
 .composer .composer-entry {
   position: relative;
@@ -12438,9 +12461,6 @@ textarea[data-hold-to-talk]:placeholder-shown {
   flex: 1;
   min-height: 0;
   align-items: stretch;
-}
-.fullscreen-editor .composer-row > .attach {
-  align-self: flex-end;
 }
 .fullscreen-editor .composer .composer-entry {
   flex: 1;

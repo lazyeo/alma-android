@@ -680,7 +680,7 @@ describe('AgentPaneScreen pane navigation', () => {
     expect(view.container.querySelector('.agent-terminal-mode')).toBe(mode)
   })
 
-  it('toggles and persists the terminal key row beside the capsule', async () => {
+  it('toggles and persists the terminal key row at the start of the chip row', async () => {
     storage.set('alma.agents.composer-hidden', 'true')
     paneId = 'pane-b'
     const view = render(<AgentPaneScreen />)
@@ -689,8 +689,10 @@ describe('AgentPaneScreen pane navigation', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'agents.terminal' }))
 
-    // It takes attach's place, floating before the capsule.
-    const tools = view.container.querySelector('.agent-composer .composer-row')
+    // It takes attach's place at the start of the chip row.
+    const tools = view.container.querySelector(
+      '.agent-composer .composer > .composer-controls',
+    )
     const hide = screen.getByRole('button', { name: 'agents.hideKeys' })
     expect(tools?.firstElementChild).toBe(hide)
     expect(hide.querySelector('.lucide-keyboard-off')).toBeTruthy()

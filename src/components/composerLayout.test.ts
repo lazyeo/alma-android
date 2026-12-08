@@ -20,13 +20,12 @@ const threadSource = readFileSync(
 const styles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
 
 describe('shared composer layout', () => {
-  // Chips above; then attach beside the capsule, which holds the tray, the
-  // text and the send action.
-  it('renders the chips, then attach, then the capsule with tray, text and send', () => {
+  // Chips above (attach first); then the capsule, which holds the tray,
+  // the text and the send action.
+  it('renders the chip row, then the capsule with tray, text and send', () => {
     const order = [
       '{chips}',
       'className="composer-row"',
-      '{attachmentControl}',
       'className="composer-entry"',
       '{attachmentTray}',
       'className="composer-input"',

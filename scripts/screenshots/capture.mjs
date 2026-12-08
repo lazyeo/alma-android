@@ -536,9 +536,9 @@ async function reportBoundingSizes(page, selectors) {
     selectors,
   )
   console.log(`composer sizes ${JSON.stringify(sizes)}`)
-  // Attach floats as a 44px round button, the capsule's height; Send is a
-  // 34px round slot inside the capsule.
-  const expected = { '.composer .attach': 44, '.composer .send': 34 }
+  // Attach is a 30px round chip above the capsule; Send is a 34px round
+  // slot inside it.
+  const expected = { '.composer .attach': 30, '.composer .send': 34 }
   for (const size of sizes) {
     const side = expected[size.selector] ?? 32
     if (Math.abs(size.width - side) > 0.5 || Math.abs(size.height - side) > 0.5)
@@ -932,7 +932,9 @@ async function assertComposerRadius(page, { attachments }) {
       const composer = shell.querySelector('.composer')
       const entry = composer.querySelector('.composer-entry')
       const editor = entry.querySelector('textarea')
-      const attach = composer.querySelector('.composer-row > .attach')
+      const attach = composer.querySelector(
+        '.composer > .composer-controls > .attach',
+      )
       const action = entry.querySelector('.send, .composer-mic')
       const entryStyle = getComputedStyle(entry)
       const rootStyle = getComputedStyle(document.documentElement)
@@ -964,7 +966,7 @@ async function assertComposerRadius(page, { attachments }) {
   if (!geometry.actionRound)
     throw new Error('send or the mic should be round inside the capsule')
   if (!geometry.attachOutside)
-    throw new Error('attach should float outside the capsule')
+    throw new Error('attach should sit in the chip row, outside the capsule')
   if (geometry.editorWidth < geometry.entryWidth - 70)
     throw new Error(
       `composer text box is squeezed: ${JSON.stringify(geometry)}`,
@@ -1057,7 +1059,9 @@ async function assertComposerSpacing(page, kind) {
     const composer = shell?.querySelector('.composer')
     const capsule = composer?.querySelector('.composer-entry')
     const textarea = capsule?.querySelector('textarea')
-    const attach = composer?.querySelector('.composer-row > .attach')
+    const attach = composer?.querySelector(
+      '.composer > .composer-controls > .attach',
+    )
     const send = capsule?.querySelector('.send')
     if (
       !(shell instanceof HTMLElement) ||
@@ -1076,9 +1080,9 @@ async function assertComposerSpacing(page, kind) {
       // Send sits concentric in the capsule's end.
       bottomGap: capsuleRect.bottom - sendRect.bottom,
       rightGap: capsuleRect.right - sendRect.right,
-      // Attach floats at the frame's start, its bottom on the capsule's.
+      // Attach leads the chip row at the frame's start, above the capsule.
       attachLeftGap: attachRect.left - shellRect.left,
-      attachBottomGap: capsuleRect.bottom - attachRect.bottom,
+      attachBottomGap: capsuleRect.top - attachRect.bottom,
       textInset: textareaRect.left - capsuleRect.left,
       textareaTextLeft:
         textareaRect.left +
@@ -1091,7 +1095,7 @@ async function assertComposerSpacing(page, kind) {
     !within(geometry.bottomGap, 3.5, 5.5) ||
     !within(geometry.rightGap, 3.5, 5.5) ||
     !within(geometry.attachLeftGap, -0.5, 0.5) ||
-    !within(geometry.attachBottomGap, -0.5, 0.5) ||
+    !within(geometry.attachBottomGap, 5.5, 6.5) ||
     !within(geometry.textInset, 13, 16)
   )
     throw new Error(

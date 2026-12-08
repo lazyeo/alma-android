@@ -33,19 +33,20 @@ describe('AlmaShell composer', () => {
       </MemoryRouter>,
     )
 
-  it('draws the model chip above, then attach beside the capsule and its mic', () => {
+  it('draws attach and the model chip above, then the capsule and its mic', () => {
     speech.available = true
     renderShell()
     const composer = document.querySelector('.composer')!
     const [chips, row] = [...composer.children]
     expect(chips.className).toBe('composer-controls')
+    const [attach, model] = [...chips.children]
+    expect(attach.querySelector('.lucide-plus')).not.toBeNull()
     // The same chip, with the label the thread shows before its models
     // load, so nothing moves at the hand-off.
-    expect(chips.querySelector('.composer-model')?.textContent).toBe('Model')
+    expect(model.textContent).toBe('Model')
     expect(row.className).toBe('composer-row')
-    const [attach, entry] = [...row.children]
-    expect(attach.querySelector('.lucide-plus')).not.toBeNull()
-    expect(entry.className).toBe('composer-entry')
+    const [entry] = [...row.children]
+    expect(row.children).toHaveLength(1)
     expect(entry.querySelector('textarea')?.placeholder).toBe(
       'Hold to talk, tap to type',
     )

@@ -281,13 +281,16 @@ export function AlmaShell({
         </div>
       </div>
       <footer className="composer-shell" aria-hidden="true">
-        {/* The thread's composer at rest (Composer): the model chip above,
-            attach beside the capsule, the mic or Send inside it. The thread
+        {/* The thread's composer at rest (Composer): attach and the model chip
+            above the capsule, the mic or Send inside it. The thread
             fetches its models after it mounts, so its chip first reads the
             fallback name; the shell draws that same chip so nothing moves
             at the hand-off. */}
         <div className="composer">
           <div className="composer-controls">
+            <span className="attach">
+              <Plus size={16} strokeWidth={2} />
+            </span>
             <span className="composer-chip composer-model">
               <span className="composer-model-name">
                 {shortModelName(undefined)}
@@ -296,9 +299,6 @@ export function AlmaShell({
             </span>
           </div>
           <div className="composer-row">
-            <span className="attach">
-              <Plus size={16} strokeWidth={2} />
-            </span>
             <div className="composer-entry">
               <div className="composer-entry-line">
                 <div className="composer-input">

@@ -10,6 +10,7 @@ export const composer: CatalogShape<typeof source> = {
   project: '项目',
   model: '模型',
   effort: {
+    current: '推理程度：{effort}',
     title: '推理程度',
     levels: {
       off: '关闭',
@@ -28,7 +29,6 @@ export const composer: CatalogShape<typeof source> = {
   dictate: '听写',
   modelChip: {
     plain: '模型：{model}',
-    withEffort: '模型：{model}，推理程度：{effort}',
   },
   expandEditor: '展开编辑器',
   uploading: '正在上传…',
