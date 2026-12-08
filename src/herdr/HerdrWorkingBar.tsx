@@ -56,13 +56,14 @@ export function HerdrWorkingBar({
             {elapsedClock(now - startedAt)}
           </time>
           <span className="activity-bar-actions">
+            {/* The thread's stop: a red square, no label (its name is for
+                assistive tech). */}
             <button
-              className="agent-working-stop"
+              className="activity-bar-stop agent-working-stop"
               aria-label={t('agents.stop')}
               onClick={onStop}
             >
-              <Square size={10} fill="currentColor" />
-              <span>{t('agents.stop')}</span>
+              <Square size={10} fill="currentColor" aria-hidden="true" />
             </button>
           </span>
         </>
