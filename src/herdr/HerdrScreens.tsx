@@ -4,7 +4,6 @@ import {
   Keyboard,
   KeyboardOff,
   MessageCircle,
-  Send,
   SquareTerminal,
   Undo2,
   WrapText,
@@ -72,7 +71,11 @@ import {
 import { useHerdr } from './HerdrProvider'
 import { dictationInsertion } from '../speech/insertText'
 import { useVoiceInput } from '../speech/VoiceInput'
-import { ComposerSendAction } from '../components/ComposerSendAction'
+import { Composer } from '../components/Composer'
+import {
+  ComposerEditorOverlay,
+  useComposerEditor,
+} from '../components/ComposerEditor'
 import { createChatResync } from './chatResync'
 import { AgentMark } from './AgentMark'
 import {
@@ -1400,6 +1403,134 @@ function AgentPaneContent({
     },
     textareaRef: composerRef,
   })
+  const composerShellRef = useRef<HTMLElement>(null)
+  const editor = useComposerEditor({
+    shellRef: composerShellRef,
+    textareaRef: composerRef,
+  })
+  const chatUploads =
+    view === 'chat' && !chatUnsupported && api.herdrUploadsSupported
+  const terminalView = view === 'terminal'
+  // The terminal types what it is sent: no dictation mic and no hint there,
+  // but the box still holds to talk.
+  const composerVoice =
+    voice && terminalView ? { ...voice, mic: undefined, hint: '' } : voice
+  // The same composer as a thread's: the text on top, attach (or the
+  // terminal's key row toggle) and Send below.
+  const composerView = (
+    <Composer
+      className="agent-composer-box"
+      value={draft}
+      onChange={(value) => {
+        setDraft(value)
+        setCommandsDismissed(false)
+      }}
+      onSend={() => void send()}
+      placeholder={
+        terminalView
+          ? t('agents.terminalTextPlaceholder')
+          : t('agents.messagePlaceholder')
+      }
+      attachmentTray={
+        chatUploads ? (
+          <ComposerAttachmentTray
+            api={api}
+            attachments={attachments}
+            onChange={setAttachments}
+            onAnnotationText={(text) =>
+              setDraft((current) =>
+                [current.trimEnd(), text].filter(Boolean).join('\n\n'),
+              )
+            }
+          />
+        ) : null
+      }
+      attachmentControl={
+        chatUploads ? (
+          <ComposerAttachments
+            attachments={attachments}
+            onChange={setAttachments}
+            onError={setError}
+            maxAttachments={6}
+            maxFileBytes={HERDR_MAX_UPLOAD_BYTES}
+            preprocessImages={false}
+          />
+        ) : terminalView ? (
+          <button
+            className="quiet-icon-button agent-keys-visibility"
+            aria-label={
+              keysHidden ? t('agents.showKeys') : t('agents.hideKeys')
+            }
+            aria-pressed={!keysHidden}
+            onClick={() =>
+              setKeysHidden((current) => {
+                const next = !current
+                saveKeysHidden(next)
+                return next
+              })
+            }
+          >
+            {keysHidden ? <Keyboard size={16} /> : <KeyboardOff size={16} />}
+          </button>
+        ) : null
+      }
+      disabled={
+        (view === 'chat' && !draft.trim() && attachments.length === 0) ||
+        inputBusy
+      }
+      empty={!draft.trim() && attachments.length === 0}
+      sendIcon={
+        terminalView ? (
+          <CornerDownLeft size={16} strokeWidth={2} aria-hidden="true" />
+        ) : undefined
+      }
+      sendLabel={terminalView ? t('agents.enter') : t('agents.send')}
+      expanded={editor.open}
+      onExpand={terminalView ? undefined : editor.expand}
+      voice={composerVoice}
+      textareaRef={composerRef}
+      textareaProps={{
+        'aria-label': terminalView
+          ? t('agents.terminalText')
+          : t('agents.message'),
+        onFocus: () => setComposerFocused(true),
+        onBlur: () => setComposerFocused(false),
+        onCompositionStart: () => setComposing(true),
+        onCompositionEnd: () => setComposing(false),
+      }}
+      onTextareaKeyDown={(event) => {
+        if (composing) return true
+        if (commandsOpen && event.key === 'Escape') {
+          event.preventDefault()
+          setCommandsDismissed(true)
+          return true
+        }
+        if (!terminalView) return
+        const key = keyboardTerminalKey(event)
+        const editsComposer =
+          draft.length > 0 &&
+          (key === 'backspace' ||
+            key === 'left' ||
+            key === 'right' ||
+            key === 'up' ||
+            key === 'down')
+        if (key && !editsComposer) {
+          event.preventDefault()
+          void sendTerminalKey(key)
+          return true
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          void send()
+        }
+        return true
+      }}
+    />
+  )
+  // The terminal has no full-screen editor; leaving the chat closes it.
+  useEffect(() => {
+    if (terminalView && editor.open) editor.overlay.requestClose()
+  }, [terminalView, editor.open, editor.overlay])
 
   return (
     <ImageGalleryProvider images={galleryImages}>
@@ -1766,19 +1897,10 @@ function AgentPaneContent({
             }
           />
         ) : null}
-        {view === 'chat' && !chatUnsupported && api.herdrUploadsSupported ? (
-          <ComposerAttachmentTray
-            api={api}
-            attachments={attachments}
-            onChange={setAttachments}
-            onAnnotationText={(text) =>
-              setDraft((current) =>
-                [current.trimEnd(), text].filter(Boolean).join('\n\n'),
-              )
-            }
-          />
-        ) : null}
-        <footer className="agent-composer">
+        <footer
+          className="agent-composer composer-shell"
+          ref={composerShellRef}
+        >
           {commandsOpen ? (
             <div
               className="agent-command-popover"
@@ -1828,133 +1950,11 @@ function AgentPaneContent({
               )}
             </div>
           ) : null}
-          {view === 'chat' && !chatUnsupported && api.herdrUploadsSupported ? (
-            <ComposerAttachments
-              attachments={attachments}
-              onChange={setAttachments}
-              onError={setError}
-              maxAttachments={6}
-              maxFileBytes={HERDR_MAX_UPLOAD_BYTES}
-              preprocessImages={false}
-            />
-          ) : view === 'terminal' ? (
-            <button
-              className="quiet-icon-button agent-keys-visibility"
-              aria-label={
-                keysHidden ? t('agents.showKeys') : t('agents.hideKeys')
-              }
-              aria-pressed={!keysHidden}
-              onClick={() =>
-                setKeysHidden((current) => {
-                  const next = !current
-                  saveKeysHidden(next)
-                  return next
-                })
-              }
-            >
-              {keysHidden ? <Keyboard size={17} /> : <KeyboardOff size={17} />}
-            </button>
-          ) : null}
-          {voice?.view}
-          <textarea
-            {...voice?.textHold}
-            // No capsule around this box: the box itself turns into the hold.
-            data-hold-area
-            data-charging={voice?.charging || undefined}
-            ref={composerRef}
-            value={draft}
-            aria-label={
-              view === 'terminal'
-                ? t('agents.terminalText')
-                : t('agents.message')
-            }
-            placeholder={
-              view === 'terminal'
-                ? t('agents.terminalTextPlaceholder')
-                : (voice?.hint ?? t('agents.messagePlaceholder'))
-            }
-            rows={1}
-            onChange={(event) => {
-              setDraft(event.target.value)
-              setCommandsDismissed(false)
-            }}
-            onFocus={() => setComposerFocused(true)}
-            onBlur={() => setComposerFocused(false)}
-            onCompositionStart={() => setComposing(true)}
-            onCompositionEnd={() => setComposing(false)}
-            onKeyDown={(event) => {
-              if (composing) return
-              if (commandsOpen && event.key === 'Escape') {
-                event.preventDefault()
-                setCommandsDismissed(true)
-                return
-              }
-              if (view === 'terminal') {
-                const key = keyboardTerminalKey(event)
-                const editsComposer =
-                  draft.length > 0 &&
-                  (key === 'backspace' ||
-                    key === 'left' ||
-                    key === 'right' ||
-                    key === 'up' ||
-                    key === 'down')
-                if (key && !editsComposer) {
-                  event.preventDefault()
-                  void sendTerminalKey(key)
-                  return
-                }
-                if (event.key === 'Enter') {
-                  event.preventDefault()
-                  void send()
-                }
-                return
-              }
-              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-                event.preventDefault()
-                void send()
-              }
-            }}
-          />
-          {/* Chat rests on the mic until there is something to send; the
-              terminal keeps its Enter. */}
-          <ComposerSendAction
-            mic={view === 'chat' ? voice?.mic : undefined}
-            empty={!draft.trim() && attachments.length === 0}
-            className="quiet-icon-button agent-send agent-mic"
-          >
-            <button
-              className="quiet-icon-button agent-send"
-              aria-label={
-                view === 'terminal' ? t('agents.enter') : t('agents.send')
-              }
-              disabled={
-                (view === 'chat' &&
-                  !draft.trim() &&
-                  attachments.length === 0) ||
-                inputBusy
-              }
-              onMouseDown={(event) => {
-                // Keep the keyboard and footer in place until activation.
-                if (
-                  event.button === 0 &&
-                  document.activeElement === composerRef.current
-                )
-                  event.preventDefault()
-              }}
-              onClick={() => {
-                if (composing) return
-                void send()
-                composerRef.current?.blur()
-              }}
-            >
-              {view === 'terminal' ? (
-                <CornerDownLeft size={19} />
-              ) : (
-                <Send size={19} />
-              )}
-            </button>
-          </ComposerSendAction>
+          {editor.open ? null : composerView}
         </footer>
+        <ComposerEditorOverlay editor={editor}>
+          {composerView}
+        </ComposerEditorOverlay>
       </section>
     </ImageGalleryProvider>
   )
